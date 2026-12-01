@@ -16,7 +16,7 @@ from __future__ import annotations
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import List, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -173,7 +173,7 @@ def _label_maps_frame0(ann0_HW: np.ndarray, n_objects: int, H: int, W: int) -> t
 
 @torch.no_grad()
 def propagate_labels(feats: torch.Tensor, ann0: np.ndarray, tau: float = TAU, top_k: int = TOP_K,
-                     n_last: int = N_LAST_FRAMES) -> torch.Tensor:
+                     n_last: int = N_LAST_FRAMES, q_chunk: Optional[int] = None) -> torch.Tensor:
     """
     Non-parametric label propagation (Jabri et al. 2020 / DINO protocol), Exp 3 propagate_clip.
 
@@ -181,8 +181,10 @@ def propagate_labels(feats: torch.Tensor, ann0: np.ndarray, tau: float = TAU, to
     ann0  : (H0, W0) uint8 GT of frame 0 at any resolution (resized to (H, W) with nearest)
     Returns: (T, H, W) int64 predicted ids on CPU. pred[0] is the GT itself, so never score frame 0.
 
-    Memory: affinity per frame is (H·W) × ((1 + n_last)·H·W) float32 (56²: ≈ 275 MB).
-    Dependent: upsampler output_size (H, W) and n_last.
+    Memory: affinity per frame is (H·W) × ((1 + n_last)·H·W) float32 (56²: ≈ 275 MB; 112²: ≈ 4.4 GB, held twice).
+    q_chunk (T13): query pixels per block; each block keeps only its top_k matches, so the affinity is
+    q_chunk × (1 + n_last)·H·W floats (1024 at 112²: ≈ 360 MB). Same labels as q_chunk=None (softmax over the
+    top_k values = softmax over the -inf-filled row; tests/test_davis.py). Dependent: (H, W), n_last.
     """
     T, C, H, W = feats.shape   # H, W = propagation grid (upsampler output size)
     N = H * W                  # ↓ spatial locations per frame; affinity ∝ N²
@@ -206,6 +208,16 @@ def propagate_labels(feats: torch.Tensor, ann0: np.ndarray, tau: float = TAU, to
 
         ctx_feats  = feats_flat[context_t].reshape(-1, C)                      # (Nctx*N, C)
         ctx_labels = label_maps[context_t].permute(1, 0, 2).reshape(n_ch, -1)  # (n_ch, Nctx*N)
+
+        if q_chunk is not None:                                # T13: query blocks, top_k kept per block
+            for q0 in range(0, N, q_chunk):
+                q1 = min(N, q0 + q_chunk)
+                A = torch.mm(feats_flat[t, q0:q1], ctx_feats.T) / tau                 # (Q, Nctx*N)
+                vals, idx = A.topk(top_k, dim=-1)                                     # (Q, top_k)
+                w = F.softmax(vals, dim=-1)                                           # (Q, top_k)
+                label_maps[t, :, q0:q1] = (ctx_labels[:, idx] * w[None]).sum(-1)      # (n_ch, Q, top_k) → (n_ch, Q)
+                del A
+            continue
 
         q = feats_flat[t]                                      # (N, C)
         A = torch.mm(q, ctx_feats.T) / tau                     # (N, Nctx*N)

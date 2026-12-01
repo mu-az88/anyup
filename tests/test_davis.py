@@ -201,3 +201,15 @@ def test_propagation_rejects_void():
     ann0[0, 0] = 255
     with pytest.raises(ValueError, match="void"):
         davis.propagate_labels(torch.randn(2, 4, 8, 12), ann0)
+
+
+@pytest.mark.parametrize("q_chunk", [1, 7, 37, 96, 1000])
+def test_propagation_q_chunk_equals_full(q_chunk):
+    """T13: the query-chunked path gives the same labels as the full-affinity path (more frames than n_last, 2 objects)."""
+    g = torch.Generator().manual_seed(SEED)
+    feats = torch.randn(10, 16, 8, 12, generator=g)     # (T, C, H, W); N = 96
+    ann0 = _gt(0)
+    assert ann0.max() >= 2
+    full = davis.propagate_labels(feats, ann0, n_last=3)
+    chunked = davis.propagate_labels(feats, ann0, n_last=3, q_chunk=q_chunk)
+    assert torch.equal(full, chunked)

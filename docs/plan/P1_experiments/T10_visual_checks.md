@@ -5,7 +5,7 @@
 | Task ID | T10 |
 | Plan | P1 Experiments (`plan.md`), addendum after P1 close (Phase B wrap-up) |
 | Branch | `experiments-in-action-test` |
-| Status | in progress |
+| Status | done |
 | Depends on | T05 (Exp 2/3 notebooks), T06/T07 (Exp 1 notebook), saved results on Drive |
 | Blocks | — |
 
@@ -149,3 +149,4 @@ _Updated live during implementation._
   - `build_docs.py --report` (dirty tree, commit `6eff213`): parses all cells; 13 viz helpers found and linked to their cells: `FeaturePCA.sample_tokens` / `fit` / `rgb` (exp1[7], exp2[6]), `flicker_map`, `colorize` (exp2[6]), `denorm_guide` (exp1[7], exp2[6]), `overlay` (exp3[6]), `label_strip`, `grid`, `write_mp4`, `write_gif` (exp2[6], exp3[6]), `resize_rgb` (exp1[7], exp3[6]). Index: 196 definitions in 10 files.
   - **`experiments.html` NOT rebuilt yet:** the build pins helper links to the HEAD commit and refuses on uncommitted `anyup/` / `experiments/` changes; `anyup/viz.py` doesn't exist at `6eff213`, so the build must run after your commit (then commit the HTML).
 - **Waiting for your Colab runs** (step 6). Status stays in progress.
+- **Close-out (2026-12-01).** Monzir ran the visual cells on Colab: "I tested the visuals and they are working". `experiments.html` rebuilt in T13 (it now indexes `anyup.viz`). Status → **done**.

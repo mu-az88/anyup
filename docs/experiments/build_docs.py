@@ -375,7 +375,29 @@ def provenance_line(js: Dict) -> str:
             f'{esc(env.get("gpu") or "—")} · {esc(env.get("time_utc") or "—")}</p>')
 
 
-def render_results(exp: str, res: Dict[str, object]) -> str:
+def render_exp3_sets(c: Dict, res: Dict[str, object]) -> str:
+    """Exp 3 (T13): one results block per backbone run (c["results_sets"]); missing runs say Pending."""
+    keys = ["J&F-Mean", "J-Mean", "J-Recall", "J-Decay", "F-Mean", "F-Recall", "F-Decay"]
+    parts = []
+    for fname, label in c["results_sets"]:
+        parts.append(f"<h4>{esc(label)}</h4>")
+        js = res.get(fname)
+        if js is None:
+            parts.append(f'<p class="pending">Pending. Copy <code>{esc(fname)}</code> from Drive <code>{esc(c["drive_dir"])}</code> '
+                         f'into <code>docs/experiments/results/</code> and rebuild.</p>')
+            continue
+        s = js["summary"]
+        parts.append(provenance_line(js))
+        rows = [[esc(k)] + [f"{d[m]:.4f}" for m in keys] + [str(d["n_objects"])] for k, d in s["per_condition"].items()]
+        parts.append(table(["Condition"] + keys + ["Objects"], rows, "num"))
+        if s.get("paired_anyup3d_vs"):
+            parts.append(paired_table(s["paired_anyup3d_vs"]))
+    return "\n".join(parts)
+
+
+def render_results(exp: str, res: Dict[str, object], c: Optional[Dict] = None) -> str:
+    if c is not None and c.get("results_sets"):
+        return render_exp3_sets(c, res)
     js = res.get(f"{exp}_summary.json")
     if js is None:
         return ""
@@ -476,7 +498,9 @@ def render_experiment(nb: "Notebook", c: Dict, index: Dict[str, Helper], state: 
               f'</article>')
 
     out.append(f'<h3 id="{exp}-results">Results</h3>')
-    rendered = render_results(exp, res)
+    if c.get("results_note"):
+        out.append(f'<p class="note">{inline(c["results_note"])}</p>')
+    rendered = render_results(exp, res, c)
     if rendered:
         out.append(rendered)
     else:
@@ -487,6 +511,27 @@ def render_experiment(nb: "Notebook", c: Dict, index: Dict[str, Helper], state: 
     out.append('<h3>Protocol vs thesis</h3><ul class="plain">' + "".join(f"<li>{inline(p)}</li>" for p in c["protocol"]) + "</ul>")
     out.append('<h3>Known issues</h3><ul class="issues">' +
                "".join(f'<li><span class="tag">{esc(t)}</span>{inline(x)}</li>' for t, x in c["issues"]) + "</ul>")
+    out.append("</section>")
+    return "\n".join(out)
+
+
+def render_diagnostics(d: Dict, state: Dict) -> str:
+    """T13: the diagnostics behind the current Exp 3 setup (doc_content.DIAGNOSTICS): findings, tables, notebooks."""
+    out = [f'<section id="diagnostics" class="exp"><h2>{esc(d["title"])}</h2>',
+           f'<p class="meta"><a href="{gh_link(state, d["findings"])}">{esc(d["findings"])}</a> · {esc(d["provenance"])}</p>']
+    out += [f"<p>{inline(p)}</p>" for p in d["intro"]]
+    out.append('<div class="callout"><strong>Applied to Exp 3.</strong> ' + inline(d["applied"]) + "</div>")
+    for b in d["blocks"]:
+        out.append(f'<h3 id="{b["id"]}">{esc(b["heading"])}</h3>')
+        out += [f"<p>{inline(p)}</p>" for p in b.get("paragraphs", [])]
+        if b.get("table"):
+            cols, rows = b["table"]
+            out.append(table([esc(x) for x in cols], [[inline(x) for x in r] for r in rows], "num"))
+        if b.get("note"):
+            out.append(f'<p class="note">{inline(b["note"])}</p>')
+    out.append('<h3 id="diag-notebooks">Notebooks</h3>' + table(
+        ["Notebook", "Task", "What it tests"],
+        [[f'<a href="{gh_link(state, n)}"><code>{esc(n.split("/")[-1])}</code></a>', esc(t), inline(w)] for n, t, w in d["notebooks"]]))
     out.append("</section>")
     return "\n".join(out)
 
@@ -572,6 +617,7 @@ p{margin:0 0 12px;max-width:72ch}
 .note{color:var(--muted);font-size:13px;max-width:80ch}
 section.exp{padding-top:40px;margin-top:72px;border-top:6px solid var(--divider)}
 section.exp>h2{font-size:26px}
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;margin:16px 0;border-radius:0 8px 8px 0;font-size:14px}
 .banner{background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:10px 14px;margin:16px 0;font-size:14px}
 .tablewrap{overflow-x:auto;margin:8px 0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
@@ -683,7 +729,8 @@ def render_page(index: Dict[str, Helper], nbs: List["Notebook"], state: Dict, di
     import doc_content as C
     hl = Highlighter()
     titles = {e: C.EXPERIMENTS[e]["title"] for e in NOTEBOOKS}
-    res = load_results(sorted({f for e in NOTEBOOKS for f in C.EXPERIMENTS[e]["results_files"]}))
+    res = load_results(sorted({f for e in NOTEBOOKS for f in C.EXPERIMENTS[e]["results_files"]} |
+                              {f for e in NOTEBOOKS for f, _ in C.EXPERIMENTS[e].get("results_sets", [])}))
     used_keys = sorted({k for nb in nbs for s in nb.steps for k in s.helpers} |
                        {k for e in NOTEBOOKS for ks in C.EXPERIMENTS[e].get("implicit", {}).values() for k in ks})
     # implicit helpers count as used by their step (for the "used in" links)
@@ -701,6 +748,8 @@ def render_page(index: Dict[str, Helper], nbs: List["Notebook"], state: Dict, di
         nav.append(f'<li class="grp" data-exp="{e}"><div class="row"><a href="#{e}">{esc(C.EXPERIMENTS[e]["nav"])}</a>'
                    f'<button class="caret" type="button" aria-expanded="false" aria-controls="sub-{e}" '
                    f'aria-label="Show topics">&#x25B8;</button></div><ul class="subs" id="sub-{e}">{subs}</ul></li>')
+    if getattr(C, "DIAGNOSTICS", None):
+        nav.append('<li><a href="#diagnostics">Diagnostics (Exp 3)</a></li>')
     nav.append('<li><a href="#shared">Shared modules</a></li>')
 
     ov = C.OVERVIEW_TABLE
@@ -718,6 +767,8 @@ def render_page(index: Dict[str, Helper], nbs: List["Notebook"], state: Dict, di
     ]
     for nb in nbs:
         body.append(render_experiment(nb, C.EXPERIMENTS[nb.exp], index, state, hl, res))
+    if getattr(C, "DIAGNOSTICS", None):
+        body.append(render_diagnostics(C.DIAGNOSTICS, state))
     body.append(render_helpers(index, used_keys, state, hl, titles))
     body.append(f'<footer>Generated by <code>docs/experiments/build_docs.py</code> from the notebooks and source at commit '
                 f'<code>{state["short"]}</code>. Do not edit this file by hand; edit <code>doc_content.py</code> or the code and rebuild.</footer>')

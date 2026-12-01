@@ -5,7 +5,7 @@
 | Task ID | T12 |
 | Plan | P1 Experiments (`plan.md`), addendum after P1 close (diagnostics for Phase B) |
 | Branch | `experiments-in-action-test` (same as T10 / T11, Monzir's choice) |
-| Status | in progress |
+| Status | done |
 | Depends on | T11 (Test E setup, `propagate_e`, run 5 numbers), T04 (`davis`, `metrics`), T10 (`anyup.viz`) |
 | Blocks | Any decision on the AnyUp3D fix (evaluation change vs retraining, `exp3_debug_findings.md` Problem 2) |
 
@@ -49,6 +49,7 @@ What AnyUp3D saw in training (`Train_3D_full.ipynb` `TrainConfig`, checkpoint st
 | 10 | VideoMAE `N_LAST` (Monzir: "make the rest of decisions by your own") | **6 feature frames** (≈ 12 video frames): the same number of context feature maps as the DINOv2 runs, so the propagation cost and rule are the same; only the time span is longer. _My decision._ |
 | 11 | Feature diagnostics (offered, not objected to) | **Kept** in every run: one extra AnyUp2D pass per chunk, no extra resolution. _My decision._ |
 | 12 | Run 2 (Monzir: "low resolution corrupts the experiment … test videomae with good resolution, like 112x112"; flags to skip the other tests) | 112² was already the propagation grid; what was low is the **token grid** (224 / 16 = 14²; 112² tokens would need a 1792 input). **VideoMAE input 448 → 28² tokens** (≈ DINOv2 448's 32²; 512 → 32² is one knob away), position table interpolated bicubically per feature frame (standard ViT practice; zero-shot for VideoMAE). Same 4 variants as on DINOv2 (2D, 3D 8/call, 1/call, `window_t 0`). Flags `RUN_REF / RUN_T / RUN_V224 / RUN_V448` (default: only V224 + V448); outputs to `n3_v448`; Cell 7 shows run 1 results (marked *) for runs not repeated. _My decisions: 448, the two extra variants, the feature check._ |
+| 13 | Reading of the results and next step (Monzir) | "backbone does affect the results but it is most likely both backbone and bad training, and fortunately the window didn't affect the results that much. Our next step is to make proper training and try to beat AnyUp2D in the VideoMAE test with actually good results." More clips not needed: "it is certain even with only three clips" (small differences → **S12**). |
 
 ## Design
 
@@ -126,4 +127,28 @@ _Updated live during implementation._
   | v_2d | 0.267 | — | 53.3 % | — | 0.978 | 0.119 | 0.085 | 0.778 |
   | v_3d | 0.385 | +0.118 | 24.2 % | 0.967 | 0.944 | 0.208 | 0.248 | 0.836 |
 
-  Status stays in progress until Monzir agrees on the reading (Step 3).
+  Run 1 reading superseded by run 2 (Q&A 13): the temporal-attention harm on DINOv2 is a backbone-shift symptom, not a flaw of the window.
+- **Run 2 prep (Monzir: VideoMAE at a good resolution, flags to skip the other tests). Q&A 12.**
+  - `anyup/backbones.py`: `VideoMAEAdapter(..., interpolate_pos=False)` + `interpolate_videomae_pos()`. A non-native input needs `interpolate_pos=True`; the fixed sin-cos table is resized bicubically per feature frame, `patch_embeddings.image_size` set to the input. 224 path unchanged.
+  - `tests/test_videomae_pos.py`: 6 passed (local CPU). Adapter with real HF `VideoMAEModel` code (transformers 5.24, random init, base config): 224 output `torch.equal` to the plain HF forward; 448 → (8, 768, 28, 28), frame_index 0, 2, 4, …; 448 without the flag raises.
+  - Notebook (targeted edits by scratchpad `t13/edit_nb.py`, 8 → 9 cells): Cell 2 flags `RUN_REF / RUN_T` (False) `RUN_V224 / RUN_V448` (True), `RUN_TAG = "v448"` (→ `n3_v448`), `EARLIER_DIR`, `VMAE_HI = (448, 448)`, runs `v448_2d / v448_3d / v448_t1 / v448_wt0`, `inp` per VideoMAE run; Cell 3 `get_bb(name, inp)`, VideoMAE AnyUp3D in sub-calls of `fpc`; Cells 4–6 obey the flags; new Cell 6b (feature check + the 4 runs); Cell 7 groups by backbone + input, shows run 1 results marked *, new reading lines, saves `RES_CHECK` and the flags. Intro updated.
+  - **My mistake:** the edit script cleared all cell outputs, and the working-tree notebook held Monzir's run 1 outputs (uncommitted). Results are not lost (Drive `n3`: CSV, JSON, figures, videos; the table above; the run copy in Colab), only the local copy with outputs.
+  - Local dry run (scratchpad `t13/harness.py`: stub DINOv2, real HF VideoMAE code with random weights via the real adapter at 224 and 448, real AnyUp2D, AnyUp3D random weights, synthetic DAVIS): pass 1 (all DINOv2 + V224, `RUN_TAG ""`) and pass 2 (notebook defaults: V224 + V448, reads pass 1 as earlier) both end to end; all PNG / MP4 / GIF / CSV / JSON written; earlier runs listed with *; feature check printed. Numbers mean nothing (random weights).
+  - Not verified: T4 memory of `v448_3d` (estimated ≈ t8, 10.4 GiB) and HF VideoMAE attention memory at 6272 tokens on Colab's transformers version.
+- **Run 2 result (Colab T4, commit `98e6e6d`, notebook saved as `experiments/exp3_video_mae_hr.ipynb`, outputs Drive `n3_v448`).** Only Cell 6b ran; run 1 rows read from `n3`. Peak GPU: v448_2d 3.7, v448_3d 8.0, v448_t1 4.0, v448_wt0 8.0 GiB; ≈ 7.5 min for the 4 runs.
+  - Feature check (first chunk, pooled 448 vs 224, per-pixel cos): VideoMAE 0.928 (0.922–0.933), DINOv2 0.803 (0.791–0.820). The interpolated VideoMAE does not break at 448.
+
+  | run | J&F | Δ vs 2D (same backbone) | lost | cos(3D,2D) | in-cons | parkour | bmx-trees | blackswan |
+  |---|---|---|---|---|---|---|---|---|
+  | v448_2d | 0.551 | — | 11.9 % | — | 0.962 | 0.648 | 0.332 | 0.893 |
+  | v448_3d | 0.534 | −0.017 | 12.3 % | 0.967 | 0.928 | 0.593 | 0.321 | 0.901 |
+  | v448_t1 | 0.492 | −0.060 | 13.2 % | 0.988 | 0.956 | 0.579 | 0.278 | 0.832 |
+  | v448_wt0 | 0.494 | −0.057 | 15.2 % | 0.988 | 0.957 | 0.601 | 0.281 | 0.814 |
+
+  - Reading (proposed, waiting for Monzir): VideoMAE 224 → 448 with AnyUp2D +0.284 (lost 53 % → 12 %), so the 224 VideoMAE result was resolution-limited. On VideoMAE 448 AnyUp3D ≈ AnyUp2D (−0.017; on DINOv2 −0.220), and removing its temporal attention / context *hurts* (−0.040 / −0.042), the opposite of DINOv2 (+0.088 / +0.103). AnyUp3D's absolute J&F is about the same on both backbones (0.534 vs 0.514); AnyUp2D is much higher on DINOv2 (0.735 vs 0.551).
+- **Close-out (2026-11-29).** Reading agreed (Q&A 13): the backbone affects the results strongly (AnyUp3D − AnyUp2D: DINOv2 −0.220, VideoMAE 448 −0.017); most likely backbone + weak training (AnyUp3D only ties AnyUp2D on its own backbone, spatial path alone −0.060); the temporal window has little effect in distribution (−0.04), and its +0.09 on DINOv2 is a backbone-shift symptom; context length is not the cause.
+  - `docs/experiments/exp3_debug_findings.md`: TL;DR 3, option 1c (now tested), Problem 2 rewritten (training facts, T12 table, findings, fix), suggested order.
+  - More clips for the small differences declined → **S12**. S11 (guide resolution, window ratio) stays open.
+  - Next step (Monzir): proper AnyUp3D training (P2), target = beat AnyUp2D clearly on VideoMAE 448 → 112² (AnyUp2D 0.551 on these 3 clips).
+  - Status in progress → **done**.
+- **After close (T13):** the T12 notebooks moved to `experiments/diagnostics/` (`exp3_anyup3d_diag.ipynb`, `exp3_video_mae_hr.ipynb`); the T12 VideoMAE setting is now the VideoMAE run of the main Exp 3 notebook.

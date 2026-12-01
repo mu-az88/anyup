@@ -18,7 +18,7 @@ AnyUp3D extends **AnyUp** (resolution-agnostic 2D feature upsampling) to **video
 - Checkpoints: `run_02/anyup3d_step6500.pth` (or step6000, **unresolved**), `run_01/anyup3d_step10000.pth`. SHA-256 (T07): Drive `results/anyup3d_step6500.pth` = `dbdc32f2…66149e3`; AnyUp2D `anyup_paper.pth` = `9d035c0f…022901b2` (full values in `T07_reproducibility.md`).
 - Datasets: UCF-101 (training), DAVIS-2017 (evaluation), ADE20K (spatial benchmark).
 - Backbones: VideoMAE (`MCG-NJU/videomae-base`, the training backbone), Video Swin-T (torchvision, Kinetics-400), DINOv2 (timm via `anyup/backbone/vit_wrapper.py`).
-- Experiments: Exp 0 = efficiency (params, time, memory; synthetic inputs); Exp 1 = ADE20K linear-probe mIoU (DINOv2, T=1); Exp 2 = DAVIS temporal cosine (VideoMAE); Exp 3 = DAVIS label-propagation J&F (Swin-T per-frame).
+- Experiments: Exp 0 = efficiency (params, time, memory; synthetic inputs); Exp 1 = ADE20K linear-probe mIoU (DINOv2, T=1); Exp 2 = DAVIS temporal cosine (VideoMAE); Exp 3 = DAVIS label-propagation J&F (T13: VideoMAE 448 and Swin-T 448 per frame, one run each, 112² grid, AnyUp3D 8 frames per call). Debug notebooks of T11/T12 are in `experiments/diagnostics/`; findings in `docs/experiments/exp3_debug_findings.md`.
 - Visual checks (T10): Exp 1–3 end with an optional `RUN_VISUALS` cell built on `anyup.viz`. It reads the saved results (`VIZ_RUN_DIR`), so no main loop is needed, and writes PNG/MP4/GIF to `<run>/visuals/`. PCA colours use a fixed per-method scale for the whole clip (per-frame scaling would fake flicker).
 
 ## Implementation Gotchas (do not break these)
@@ -33,6 +33,7 @@ AnyUp3D extends **AnyUp** (resolution-agnostic 2D feature upsampling) to **video
 - AnyUp3D cross-attention can OOM; pass `q_chunk_size` to process queries in chunks.
 - natten is **not** used in the forward pass. `CrossAttention3D` uses `nn.MultiheadAttention` with a hand-built boolean window mask (`compute_attention_mask_3d`).
 - VideoMAE `last_hidden_state` (1, 1568, 768) → reshape (8, 14, 14, 768) → permute (8, 768, 14, 14).
+- VideoMAE at 224 gives only 14² tokens (too coarse for Exp 3). `VideoMAEAdapter(input_size=448, interpolate_pos=True)` gives 28² tokens: the fixed position table is resized per feature frame (T12; zero-shot, but its pooled features keep cos 0.93 with the 224 ones).
 - Losses and augmentations live in `anyup.data.training` (not `anyup.training`).
 - PyTorch `Conv3d` has no `padding_mode="reflect"`; use the `SpatialReflectConv3d` wrapper (reflect in H/W, replicate in T).
 - Deterministic runs need `CUBLAS_WORKSPACE_CONFIG=":4096:8"` set **before CUDA starts** (first lines of each experiment notebook's Cell 1); `anyup.utils.seed.set_seed` warns if it came too late (T07).

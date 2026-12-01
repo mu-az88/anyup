@@ -5,7 +5,7 @@
 | Task ID | T11 |
 | Plan | P1 Experiments (`plan.md`), addendum after P1 close (diagnostics for Phase B) |
 | Branch | `experiments-in-action-test` (default; change `REPO_BRANCH` in Cell 1 if you make a T11 branch) |
-| Status | in progress |
+| Status | done |
 | Depends on | T04 (`davis`, `metrics`), T05 (Exp 3 protocol + its numbers as the reference), T10 (`anyup.viz`) |
 | Blocks | Any Exp 3 protocol change (decided after these results) |
 
@@ -130,3 +130,4 @@ Outputs: `/content/drive/MyDrive/results/T11/exp3_debug/<RUN_NAME>/` (CSV, JSON,
   - Bilinear and AnyUp2D match run 3 exactly.
   - Reading: AnyUp3D on DINOv2 (zero-shot; trained on VideoMAE) is below AnyUp2D at every size and below bilinear at 448. It is the only upsampler that still loses objects at 448. The cause has not been looked into.
 - **Findings write-up** (Monzir: "put them in an md file so I can share them with my pair"): new `docs/experiments/exp3_debug_findings.md`. It covers 3 problems (low J&F for all methods = resolution; AnyUp3D weak at usable resolution, cause unknown; AnyUp3D mask memory), with evidence, causes, the fix options, and a suggested order. Nothing decided yet.
+- **Close-out (2026-12-01).** Findings in `docs/experiments/exp3_debug_findings.md` (Problem 1 resolution, Problem 3 memory; Problem 2 answered by T12). The isolation runs (448 input → 56² grid, 224 → 112²) were not run → **S13**. Applied to Exp 3 in T13. Notebooks moved to `experiments/diagnostics/` (T13). Status → **done**.

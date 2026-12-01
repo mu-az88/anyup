@@ -88,7 +88,7 @@ These are suggestions, to confirm with the supervisor and against the paper's sc
 
 ## Immediate Next Step
 
-**P1 is closed (2026-11-10).** All tasks T01–T09 are done. Open items moved to `docs/skipped_and_future_concerns.md`: A100 runs S02 (Exp 1 full), S03 (T03 224² regression), S07 (Exp 0); checkpoint choice S06; `drift-straight` collapse S08; thesis-gap separation S09; phase closure S10. The next phase (P2, training-pipeline fixes) will be planned in a new chat on a new branch; task IDs continue from T10. Documentation of the P1 experiments: `docs/experiments/experiments.html` (built by `docs/experiments/build_docs.py`). **Addendum T10** (branch `experiments-in-action-test`): presentation-grade visual cells for Exp 1–3 + `anyup/viz.py`; the docs generator now indexes `anyup.viz`.
+**P1 is closed (2026-11-10).** All tasks T01–T09 are done. Open items moved to `docs/skipped_and_future_concerns.md`: A100 runs S02 (Exp 1 full), S03 (T03 224² regression), S07 (Exp 0); checkpoint choice S06; `drift-straight` collapse S08; thesis-gap separation S09; phase closure S10. The next phase (P2, training-pipeline fixes) will be planned in a new chat on a new branch; task IDs continue from T10. Documentation of the P1 experiments: `docs/experiments/experiments.html` (built by `docs/experiments/build_docs.py`). **Addendum T10** (branch `experiments-in-action-test`): presentation-grade visual cells for Exp 1–3 + `anyup/viz.py`; the docs generator now indexes `anyup.viz`. **Addenda T11–T13** (same branch): Exp 3 diagnosis (`docs/experiments/exp3_debug_findings.md`; notebooks in `experiments/diagnostics/`). Result: AnyUp3D's weakness is the backbone (trained on VideoMAE only) plus weak training; Exp 3 now runs VideoMAE 448 and Swin-T 448 at 112². **Next: P2, proper AnyUp3D training, target = clearly beat AnyUp2D on VideoMAE 448 → 112².**
 
 ## Task Index
 
@@ -105,6 +105,7 @@ Task IDs are global across all plans (P2 continues from the last P1 number). Sta
 | T07 | Reproducibility audit (shared deterministic seeding, env/versions/git/ckpt hash in results) + LEGACY removal | A.5 | done | `T07_reproducibility.md` |
 | T08 | Exp 0 efficiency notebook (params, time, memory; renamed from Exp 4) | B wrap-up | done (run 1 on a T4; A100 run skipped → S07) | `T08_exp0_efficiency.md` |
 | T09 | Interactive HTML documentation of Exp 0–3 (pages, steps, code, helper links) | B wrap-up | done | `T09_experiments_html_docs.md` |
-| T10 | Presentation-grade visual checks for Exp 1–3 (upgraded visual cells, `anyup/viz.py`, MP4/GIF) — P1 addendum | B wrap-up | in progress | `T10_visual_checks.md` |
-| T11 | Exp 3 debug notebook: resolution ceiling, local window, DINOv2 swap, Swin-T 448 (find the shared bottleneck) — P1 addendum | B diagnostics | in progress | `T11_exp3_debug.md` |
-| T12 | AnyUp3D diagnosis at 448² → 112² (Problem 2): frames per call 1/2/8, `window_t=0`, VideoMAE 224 (guide 2:1); feature diagnostics + visuals — P1 addendum | B diagnostics | in progress | `T12_anyup3d_diagnosis.md` |
+| T10 | Presentation-grade visual checks for Exp 1–3 (upgraded visual cells, `anyup/viz.py`, MP4/GIF) — P1 addendum | B wrap-up | done | `T10_visual_checks.md` |
+| T11 | Exp 3 debug notebook: resolution ceiling, local window, DINOv2 swap, Swin-T 448 (find the shared bottleneck) — P1 addendum | B diagnostics | done (isolation runs skipped → S13) | `T11_exp3_debug.md` |
+| T12 | AnyUp3D diagnosis at 448² → 112² (Problem 2): frames per call 1/2/8, `window_t=0`, VideoMAE 224 + 448 (guide 2:1); feature diagnostics + visuals — P1 addendum | B diagnostics | done (cause: backbone + weak training; next: P2 training) | `T12_anyup3d_diagnosis.md` |
+| T13 | Apply T11/T12 to Exp 3 (VideoMAE 448 + Swin-T 448 → 112², AnyUp3D 8 per call, chunked propagation), move debug notebooks to `experiments/diagnostics/`, docs update — P1 addendum | B wrap-up | in progress (commit + HTML rebuild) | `T13_exp3_apply_diagnosis.md` |
