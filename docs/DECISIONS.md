@@ -400,3 +400,43 @@ Entry format:
 - **Where:** the files above, `docs/plan/P1_training_pipeline/T03_training_retire_train_3d_script.md`, `plan.md` Task Index.
 - **Affects:** Answers the open question in Munther's P1 plan ("Issues for P2"). D-017 / D-018 (plan) carried out as answered. The reusable pieces of `train_3d.py` (atomic checkpoint write, best-checkpoint tracking, `t_k` expansion on resume) are retired with it (Q4); take them from `trash can/` or git history if needed. `checkpoints/anyup3d/` smoke-run files kept (Q5), but a full local `pytest` no longer rewrites them (the smoke test was the cause, D-031 note). Memory note "`test_smoke_train3d.py` fails on Windows" no longer applies. `train.py` (2D) and `train_3d_full.py` (read-only reference, D-012) unchanged. Closed task files that still name `train_3d.py` / `config/anyup3d_train.yaml` stay as historical records.
 - **Follow-up (2026-11-26, `main`):** merged into `main` at Muaaz's request (`7820013`, merge commit; full `pytest` 341 passed / 5 skipped / 2 `cv2` errors on the merged tree). `chore/retire-train-3d-script` deleted locally (tip `9973d07`, an ancestor of `main`; never pushed).
+
+## D-035 — Issues-file triage; A4 becomes T06_training (crop-as-target), task file only
+- **Date:** 2026-11-26
+- **Branch:** main (docs only)
+- **Decision:** At Muaaz's request:
+  - New `docs/issues & improvements/training_pipeline_issues_triage.md` checks each item of `training_pipeline_issues.md` (unverified list) against `main` `c4e6fcf`.
+  - Items are now turned into tasks one by one, each confirmed by Muaaz in chat. Items that match the code exactly become tasks; items whose md text is wrong get the md fixed first.
+  - First item, A4 → **T06_training** (`T06_training_crop_as_target.md`), status `todo`. The file records the discussion: the current 2× scheme, what AnyUp 2D does (fixed r = 2, guide at 224, 4 crops per image), the tunables (r and the others), the minimum source size per r (224·r px short side), and paper memory estimates (nothing measured).
+  - Issues-file corrections in A4:
+    - Exp 3 is 7×7 → 56×56 (8×), not 14 → 56 (4×).
+    - "r = 4 (matching Exp 3)" was wrong.
+    - Added a Notes bullet: AnyUp 2D trains only at r = 2; r = 4 needs ≥ 896 px, which 720p doesn't have.
+- **Where:** `docs/issues & improvements/training_pipeline_issues.md` (A4), the triage file, `docs/plan/P1_training_pipeline/T06_training_crop_as_target.md`, `plan.md` Task Index.
+- **Affects:** No code changed. The issues file stays an unverified list apart from the corrected lines. T06's Q&A (dataset, r, guide resolution, K crops, validation r) is open; any run at r ≥ 2 needs an OOM estimate and Muaaz's OK first.
+
+## D-036 — One change per training run (R1 → R2 → R3); T01 Step 6 (R1) settings
+- **Date:** 2026-12-02
+- **Branch:** `run/t01-lambda-tune` (from `main` `aabe057`)
+- **Decision:** At Muaaz's request ("we changed two things at the same time and we want to see if both work"):
+  - Each training run changes one thing:
+    - R1 = T01_training Step 6: UCF-101, current 2× scheme, λ tuned.
+    - R2 = new high-res data, 2× scheme, λ fixed from R1.
+    - R3 = new data, crop-as-target (T06_training), λ fixed. R2 is also T06's ablation baseline.
+  - R1 settings (T01 Q8–Q11): T4; real defaults (λ 0.2, warmup 5000, T=2 bs 2 / T=4 bs 1 from 0 / 5000, validation every 1000); `max_steps` stays 50,000 (it is the cosine LR `T_max`) and the run is stopped by hand after step 11,000; after λ is chosen, later runs start fresh from the 2D initialization.
+  - Exp 2 on the R1 checkpoint skipped (S21).
+  - Commented "T01 Step 6" block in `Train_3D_full.ipynb` cell 3 (`experiment_name = "t01_lambda_tune"`). `REPO_BRANCH` stays `"main"`: no `anyup/` code changes.
+- **Where:** `Train_3D_full.ipynb` cell 3; `T01_training_temporal_dynamics_loss.md` (Q8–Q11, Step 6, log); `docs/skipped_and_future_concerns.md` (S21); `plan.md` Task Index.
+- **Affects:** D-032 (T01's Step 6 is no longer deferred). T06_training's "Depends on" order: real T06 runs come after R1 and after the dataset (A5); implementing T06 needs neither. D-008 branch rule kept (own branch per task).
+- **Follow-up (2026-12-02, `run/t01-lambda-tune`):** run renamed `lambda_tuning_run`, with one Drive folder per run (`{DRIVE_ROOT}/lambda_tuning_run/checkpoints` and `.../logs`) instead of `checkpoints/<name>` + `runs/<name>` (Muaaz). Only this run's cell 3 block; other runs keep the old layout.
+
+## D-037 — One Drive folder per run, for all coming runs (both developers)
+- **Date:** 2026-12-02
+- **Branch:** `run/t01-lambda-tune`
+- **Decision:** At Muaaz's request ("I want this one run folder approach in all coming runs … so Munther uses it too"): every run, by either developer, writes all of its output into one Drive folder named after the run, `<DRIVE_ROOT>/<run name>/`.
+  - Training (`Train_3D_full.ipynb` cell 3): `cfg.checkpoint_dir = f"{DRIVE_ROOT}/{cfg.experiment_name}/checkpoints"` and `cfg.log_dir = f"{DRIVE_ROOT}/{cfg.experiment_name}/logs"` (TensorBoard, `monitor_history.csv`, dashboards). Old layout: `{DRIVE_ROOT}/checkpoints/<name>` + `{DRIVE_ROOT}/runs/<name>`.
+  - Changed in the COLAB OVERRIDES default and in every commented test block that recomputes the paths (T05, T04, T01 debug, T01 Step 6), so uncommenting a block can't bring the old layout back.
+  - Experiment notebooks: already one `OUT_DIR` per `RUN_NAME` (and per backbone in Exp 3, T13); no change.
+  - Recorded as a rule in `docs/context/project_context.md` (loaded in both developers' sessions).
+- **Where:** `Train_3D_full.ipynb` cell 3 (8 lines); `docs/context/project_context.md` (Environment).
+- **Affects:** D-036 follow-up (the Step 6 run's folder is now the default layout, not a one-off). Existing Drive folders are not moved: run_01/run_02 checkpoints and the T04/T05/T01 debug runs stay in `checkpoints/<name>/` and `runs/<name>/`, so paths already written in task files, `project_context.md` (run_02 / run_01 checkpoints) and Munther's evaluation notebooks stay valid. New checkpoints (from `lambda_tuning_run` on) are at `<DRIVE_ROOT>/<name>/checkpoints/anyup3d_step….pth`; evaluation code that builds checkpoint paths for them must use that. The local (non-Colab) `TrainConfig` defaults (`checkpoints/anyup3d`, `runs/anyup3d`) are unchanged; every Colab run overrides them.
