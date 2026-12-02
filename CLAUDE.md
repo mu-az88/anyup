@@ -88,4 +88,4 @@ The files below are loaded automatically. **To switch context, edit these lines.
 
 @docs/context/project_context.md
 @docs/plan/P1_experiments/plan.md
-@docs/plan/P1_experiments/T10_visual_checks.md
+@docs/plan/P1_training_pipeline/plan.md

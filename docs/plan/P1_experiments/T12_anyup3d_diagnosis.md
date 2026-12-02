@@ -31,7 +31,7 @@ What AnyUp3D saw in training (`Train_3D_full.ipynb` `TrainConfig`, checkpoint st
   - **Feature diagnostics** in every AnyUp3D run (computed on the fly, no extra resolution): per frame cos(AnyUp3D, AnyUp2D), input consistency of each upsampler (output avg-pooled back to the LR grid vs the LR features), by frame index and by position in the call.
   - Visuals per test (see Design).
   - **Run 2 (Test V448, Cell 6b):** VideoMAE at 448 (28² tokens) with the interpolated position table: AnyUp2D, AnyUp3D 8 per call, 1 per call, `window_t 0`; plus a 448-vs-224 feature check (DINOv2 as reference). Run flags per test cell in Cell 2.
-- Out of scope: guide-resolution and window-ratio / upsampling-factor tests (declined, S16); resolution sweeps; bilinear; the mask fix (Problem 3); retraining; more than 3 clips.
+- Out of scope: guide-resolution and window-ratio / upsampling-factor tests (declined, S18); resolution sweeps; bilinear; the mask fix (Problem 3); retraining; more than 3 clips.
 
 ## Q&A (decisions agreed before implementation)
 
@@ -40,7 +40,7 @@ What AnyUp3D saw in training (`Train_3D_full.ipynb` `TrainConfig`, checkpoint st
 | 1 | Resolution for the DINOv2 tests | **448² → 112²** (AnyUp3D 8 frames per call fits on a T4; 112×200 caps at 4). No resolution sweep: "do not sweep resolutions, lets just go straight to the good resolution". |
 | 2 | Clips | **parkour, bmx-trees, blackswan** (collapse + thin object + easy control). |
 | 3 | Comparison | **AnyUp2D only** (no bilinear), as Monzir asked. |
-| 4 | Which tests | **Temporal** (1 / 2 / 8 frames, `window_t = 0`) and **VideoMAE**. Guide-resolution and window/scale tests declined (→ S16). |
+| 4 | Which tests | **Temporal** (1 / 2 / 8 frames, `window_t = 0`) and **VideoMAE**. Guide-resolution and window/scale tests declined (→ S18). |
 | 5 | VideoMAE input resolution | **224 native** (14² tokens; its position embeddings are fixed). Propagation grid 112². |
 | 6 | VideoMAE guide | **2:1, as in training**: both video frames of each tubelet (frames 2k, 2k+1) for feature frame k. AnyUp2D gets frame 2k (one per feature frame). |
 | 7 | VideoMAE propagation / scoring | **Propagate on feature frames, hold labels:** feature frame k predicts video frames 2k and 2k+1; official toolkit on all frames, same rule for both upsamplers. |
@@ -49,7 +49,7 @@ What AnyUp3D saw in training (`Train_3D_full.ipynb` `TrainConfig`, checkpoint st
 | 10 | VideoMAE `N_LAST` (Monzir: "make the rest of decisions by your own") | **6 feature frames** (≈ 12 video frames): the same number of context feature maps as the DINOv2 runs, so the propagation cost and rule are the same; only the time span is longer. _My decision._ |
 | 11 | Feature diagnostics (offered, not objected to) | **Kept** in every run: one extra AnyUp2D pass per chunk, no extra resolution. _My decision._ |
 | 12 | Run 2 (Monzir: "low resolution corrupts the experiment … test videomae with good resolution, like 112x112"; flags to skip the other tests) | 112² was already the propagation grid; what was low is the **token grid** (224 / 16 = 14²; 112² tokens would need a 1792 input). **VideoMAE input 448 → 28² tokens** (≈ DINOv2 448's 32²; 512 → 32² is one knob away), position table interpolated bicubically per feature frame (standard ViT practice; zero-shot for VideoMAE). Same 4 variants as on DINOv2 (2D, 3D 8/call, 1/call, `window_t 0`). Flags `RUN_REF / RUN_T / RUN_V224 / RUN_V448` (default: only V224 + V448); outputs to `n3_v448`; Cell 7 shows run 1 results (marked *) for runs not repeated. _My decisions: 448, the two extra variants, the feature check._ |
-| 13 | Reading of the results and next step (Monzir) | "backbone does affect the results but it is most likely both backbone and bad training, and fortunately the window didn't affect the results that much. Our next step is to make proper training and try to beat AnyUp2D in the VideoMAE test with actually good results." More clips not needed: "it is certain even with only three clips" (small differences → **S17**). |
+| 13 | Reading of the results and next step (Monzir) | "backbone does affect the results but it is most likely both backbone and bad training, and fortunately the window didn't affect the results that much. Our next step is to make proper training and try to beat AnyUp2D in the VideoMAE test with actually good results." More clips not needed: "it is certain even with only three clips" (small differences → **S19**). |
 
 ## Design
 
@@ -102,7 +102,7 @@ How to read the results (written into the notebook):
 
 _Updated live during implementation._
 
-- **Q&A done** (answers above). Tests declined by Monzir logged as **S16** in `docs/skipped_and_future_concerns.md`.
+- **Q&A done** (answers above). Tests declined by Monzir logged as **S18** in `docs/skipped_and_future_concerns.md`.
 - **OK received** ("yes lets start on the same branch, please make the rest of decisions by your own cause I will be out for a while"). Branch = `experiments-in-action-test`; Q&A 10–11 decided by me. Status Q&A → in progress.
 - **Step 1 (code + local checks): new `experiments/exp3_anyup3d_diag.ipynb`** (8 cells: intro + Cells 1–7; generated from scratchpad `t12/cells.py` by `t12/make_nb.py`; all code cells parse; Colab metadata from `exp3_debug_E.ipynb` without its widget state).
   - Cells as in Design. Implementation details: one runner `run(name)` + `clip_features(spec, clip)` for both backbones (instead of separate `run_dino` / `run_vmae`); AnyUp3D sub-calls through the wrapper on sliced `BackboneOutput`s (`up3d_split`); VideoMAE AnyUp3D called on `up3d.model` directly (the wrapper requires equal guide and feature T); a run that runs out of GPU memory stops, is listed as SKIPPED, and the next run starts; AnyUp3D mask caches cleared after each run; peak GPU memory and time per run recorded. Cell 3 also prints the checkpoint's `global_step` / `t_schedule` / `crop_size` / `img_size` / `window_t` (`CKPT_INFO`, saved in the summary JSON).
@@ -148,7 +148,7 @@ _Updated live during implementation._
   - Reading (proposed, waiting for Monzir): VideoMAE 224 → 448 with AnyUp2D +0.284 (lost 53 % → 12 %), so the 224 VideoMAE result was resolution-limited. On VideoMAE 448 AnyUp3D ≈ AnyUp2D (−0.017; on DINOv2 −0.220), and removing its temporal attention / context *hurts* (−0.040 / −0.042), the opposite of DINOv2 (+0.088 / +0.103). AnyUp3D's absolute J&F is about the same on both backbones (0.534 vs 0.514); AnyUp2D is much higher on DINOv2 (0.735 vs 0.551).
 - **Close-out (2026-11-29).** Reading agreed (Q&A 13): the backbone affects the results strongly (AnyUp3D − AnyUp2D: DINOv2 −0.220, VideoMAE 448 −0.017); most likely backbone + weak training (AnyUp3D only ties AnyUp2D on its own backbone, spatial path alone −0.060); the temporal window has little effect in distribution (−0.04), and its +0.09 on DINOv2 is a backbone-shift symptom; context length is not the cause.
   - `docs/experiments/exp3_debug_findings.md`: TL;DR 3, option 1c (now tested), Problem 2 rewritten (training facts, T12 table, findings, fix), suggested order.
-  - More clips for the small differences declined → **S17**. S16 (guide resolution, window ratio) stays open.
+  - More clips for the small differences declined → **S19**. S18 (guide resolution, window ratio) stays open.
   - Next step (Monzir): proper AnyUp3D training (P2), target = beat AnyUp2D clearly on VideoMAE 448 → 112² (AnyUp2D 0.551 on these 3 clips).
   - Status in progress → **done**.
 - **After close (T13):** the T12 notebooks moved to `experiments/diagnostics/` (`exp3_anyup3d_diag.ipynb`, `exp3_video_mae_hr.ipynb`); the T12 VideoMAE setting is now the VideoMAE run of the main Exp 3 notebook.

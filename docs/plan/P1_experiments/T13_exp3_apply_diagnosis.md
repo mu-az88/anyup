@@ -20,7 +20,7 @@ Make the main Exp 3 notebook use what T11 / T12 found (448 input, 112² grid, An
   - `anyup/davis.py`: `propagate_labels(..., q_chunk=None)`, a query-chunked path. It is needed because at 112² the full affinity (≈ 2 × 4.4 GB) does not fit next to the clip features on a T4.
   - `experiments/diagnostics/`: the five T11 / T12 notebooks.
   - Docs: `doc_content.py` (Exp 3 entry, Diagnostics section, honest results notes for Exp 0–2), `build_docs.py` (per-backbone Exp 3 results, Diagnostics section), `exp3_debug_findings.md`, `project_context.md`, `plan.md`.
-  - Close-out of T10 (Monzir tested the visuals) and T11 (isolation runs skipped → S18).
+  - Close-out of T10 (Monzir tested the visuals) and T11 (isolation runs skipped → S20).
 - Out of scope: Exp 2 (unchanged, Q&A 3); DINOv2 in Exp 3; the AnyUp3D mask fix (Problem 3); running the new Exp 3 on Colab (after P2 or when Monzir wants it).
 
 ## Q&A (decisions agreed before implementation)
@@ -33,7 +33,7 @@ Make the main Exp 3 notebook use what T11 / T12 found (448 input, 112² grid, An
 | 4 | Folder for the debug notebooks | **`experiments/diagnostics/`**. |
 | 5 | Swin-T input (Monzir: "the resolutions and the frames we agreed on") | **448** (T11 Test D; 14² tokens), 8 frames per call, Kinetics norm. _My reading of the agreed setting._ |
 | 6 | VideoMAE settings | **448** (28² tokens, interpolated position table), 16 frames → 8 feature frames per AnyUp3D call, guide 2:1, labels held for frames 2k and 2k+1, context 6 feature frames (all as in T12). |
-| 7 | T10 / T11 / T12 | **Close all three** ("I tested the visuals and they are working"). T11 isolation runs not run → S18. |
+| 7 | T10 / T11 / T12 | **Close all three** ("I tested the visuals and they are working"). T11 isolation runs not run → S20. |
 
 ## Design
 
@@ -66,5 +66,5 @@ Make the main Exp 3 notebook use what T11 / T12 found (448 input, 112² grid, An
 - **Diagnostics moved** to `experiments/diagnostics/` (`git mv` for the four tracked notebooks; `exp3_video_mae_hr.ipynb` was untracked). The T11 / T12 logs keep the old paths as history.
 - **Docs**: `exp3_debug_findings.md` (new paths, "Applied (T13)" note); `doc_content.py` (Exp 3 entry rewritten for the two backbones; Diagnostics section; overview; results notes: Exp 0 measured on a T4, Exp 1 table = T4 test profile, Exp 2 table = 2-clip smoke run with the T05 30-clip numbers quoted, Exp 3 = pending with the T05 numbers quoted); `build_docs.py` (`render_exp3_sets`, `render_diagnostics`, nav item, `.callout` style, `results_note`). Found while checking the page: `docs/experiments/results/exp3_summary.json` is a 2-clip smoke run, not the T05 30-clip run, so it is no longer shown (the file stays in the repo).
   - Preview build (`--allow-dirty`, pinned to `98e6e6d`): all checks PASS (cells 7/7/6/6, 63/63 helper links). Looked at the Diagnostics and Exp 3 Results sections in a browser.
-- **Closed:** T10 (done), T11 (done, S18), T12 (done, earlier).
+- **Closed:** T10 (done), T11 (done, S20), T12 (done, earlier).
 - **Waiting:** Monzir commits; then `python docs/experiments/build_docs.py` (clean) and commit `experiments.html`.

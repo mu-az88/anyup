@@ -1,3 +1,5 @@
+# Local-only files (session summaries, notes): never pushed
+local/
 # Claude Code
 .claude/
 

@@ -36,7 +36,7 @@ _Naming (T08): the efficiency experiment is **Exp 0** (formerly Exp 4). In the T
 ## Issues for P2 (training pipeline), found during P1
 
 - `anyup/data/video_dataset.py:40` falls back to `torchvision.io.read_video`, which was removed in torchvision 0.26 (Colab, found in T02). The fallback is dead code: if decord fails, training crashes with an `ImportError`. Fix in P2 (decord only, as in `anyup/video.py`, or another reader).
-- `train_3d.py` does not match the checkpoints in use (found in T03): it builds `AnyUp()` with the default `window_t=3` (`train_3d.py:394`) and saves under `model_state_dict`, while the run_01/run_02 checkpoints come from `Train_3D_full.ipynb` (`window_t=4`, key `"anyup"`, pickled `TStage`). Decide in P2 which training entry point is canonical.
+- `train_3d.py` does not match the checkpoints in use (found in T03): it builds `AnyUp()` with the default `window_t=3` (`train_3d.py:394`) and saves under `model_state_dict`, while the run_01/run_02 checkpoints come from `Train_3D_full.ipynb` (`window_t=4`, key `"anyup"`, pickled `TStage`). Decide in P2 which training entry point is canonical. _(Decided in T03_training, 2026-11-26, D-034: `Train_3D_full.ipynb` is canonical; `train_3d.py` retired to `trash can/`. Also, the notebook's `window_t=4` was never passed to the model before T02_training, D-033.)_
 
 ## Open Questions
 
@@ -106,6 +106,6 @@ Task IDs are global across all plans (P2 continues from the last P1 number). Sta
 | T08 | Exp 0 efficiency notebook (params, time, memory; renamed from Exp 4) | B wrap-up | done (run 1 on a T4; A100 run skipped → S07) | `T08_exp0_efficiency.md` |
 | T09 | Interactive HTML documentation of Exp 0–3 (pages, steps, code, helper links) | B wrap-up | done | `T09_experiments_html_docs.md` |
 | T10 | Presentation-grade visual checks for Exp 1–3 (upgraded visual cells, `anyup/viz.py`, MP4/GIF) — P1 addendum | B wrap-up | done | `T10_visual_checks.md` |
-| T11 | Exp 3 debug notebook: resolution ceiling, local window, DINOv2 swap, Swin-T 448 (find the shared bottleneck) — P1 addendum | B diagnostics | done (isolation runs skipped → S18) | `T11_exp3_debug.md` |
+| T11 | Exp 3 debug notebook: resolution ceiling, local window, DINOv2 swap, Swin-T 448 (find the shared bottleneck) — P1 addendum | B diagnostics | done (isolation runs skipped → S20) | `T11_exp3_debug.md` |
 | T12 | AnyUp3D diagnosis at 448² → 112² (Problem 2): frames per call 1/2/8, `window_t=0`, VideoMAE 224 + 448 (guide 2:1); feature diagnostics + visuals — P1 addendum | B diagnostics | done (cause: backbone + weak training; next: P2 training) | `T12_anyup3d_diagnosis.md` |
 | T13 | Apply T11/T12 to Exp 3 (VideoMAE 448 + Swin-T 448 → 112², AnyUp3D 8 per call, chunked propagation), move debug notebooks to `experiments/diagnostics/`, docs update — P1 addendum | B wrap-up | in progress (commit + HTML rebuild) | `T13_exp3_apply_diagnosis.md` |

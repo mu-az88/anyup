@@ -98,7 +98,7 @@ Per clip, AnyUp2D / AnyUp3D: DINOv2 parkour 0.880 / 0.525, bmx-trees 0.561 / 0.3
 4. **The temporal context length is not the cause either** (hypothesis 3 rejected). On DINOv2, 2 frames per call (as at the end of training) gives 0.539, barely above 8 frames (0.514).
 5. **The VideoMAE 224 result (+0.118 for AnyUp3D) is not usable.** At 14² tokens every upsampler fails (AnyUp2D loses 53 % of object-frames), as in Problem 1.
 
-Not tested (S16): the guide resolution and the attention-window size relative to training.
+Not tested (S18): the guide resolution and the attention-window size relative to training.
 
 ### Ways to fix it
 

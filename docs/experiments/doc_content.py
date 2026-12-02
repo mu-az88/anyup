@@ -277,7 +277,7 @@ EXPERIMENTS = {
         "issues": [
             ("P2", "The step6500 checkpoint only ties AnyUp2D on VideoMAE and loses on other backbones (T12). The next step is retraining; Exp 3 is the test for the new checkpoint."),
             ("S08", "On `drift-straight`, propagation with AnyUp3D features collapsed in the old setting (J&F 0.033 vs 0.297 for bilinear, T05 run); to be re-checked with the new setting and checkpoint."),
-            ("S17", "The T12 diagnosis used 3 clips; its small differences (AnyUp3D vs AnyUp2D on VideoMAE, the temporal window) are indicative only."),
+            ("S19", "The T12 diagnosis used 3 clips; its small differences (AnyUp3D vs AnyUp2D on VideoMAE, the temporal window) are indicative only."),
             ("S06", "The checkpoint is step6500; the choice of the paper's canonical checkpoint is open."),
         ],
         "results_note": "The T13 runs (two backbones at 448 → 112²) have not been run yet. For reference, the previous setup (T05 run: Swin-T 224 → 56², 16 frames per call, 30 clips) gave J&F bilinear 0.127, AnyUp2D 0.154, AnyUp3D 0.231; at that resolution every upsampler loses small objects (Diagnostics), so those numbers are not comparable.",
