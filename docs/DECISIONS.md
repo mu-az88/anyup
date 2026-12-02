@@ -428,3 +428,15 @@ Entry format:
   - Commented "T01 Step 6" block in `Train_3D_full.ipynb` cell 3 (`experiment_name = "t01_lambda_tune"`). `REPO_BRANCH` stays `"main"`: no `anyup/` code changes.
 - **Where:** `Train_3D_full.ipynb` cell 3; `T01_training_temporal_dynamics_loss.md` (Q8–Q11, Step 6, log); `docs/skipped_and_future_concerns.md` (S21); `plan.md` Task Index.
 - **Affects:** D-032 (T01's Step 6 is no longer deferred). T06_training's "Depends on" order: real T06 runs come after R1 and after the dataset (A5); implementing T06 needs neither. D-008 branch rule kept (own branch per task).
+- **Follow-up (2026-12-02, `run/t01-lambda-tune`):** run renamed `lambda_tuning_run`, with one Drive folder per run (`{DRIVE_ROOT}/lambda_tuning_run/checkpoints` and `.../logs`) instead of `checkpoints/<name>` + `runs/<name>` (Muaaz). Only this run's cell 3 block; other runs keep the old layout.
+
+## D-037 — One Drive folder per run, for all coming runs (both developers)
+- **Date:** 2026-12-02
+- **Branch:** `run/t01-lambda-tune`
+- **Decision:** At Muaaz's request ("I want this one run folder approach in all coming runs … so Munther uses it too"): every run, by either developer, writes all of its output into one Drive folder named after the run, `<DRIVE_ROOT>/<run name>/`.
+  - Training (`Train_3D_full.ipynb` cell 3): `cfg.checkpoint_dir = f"{DRIVE_ROOT}/{cfg.experiment_name}/checkpoints"` and `cfg.log_dir = f"{DRIVE_ROOT}/{cfg.experiment_name}/logs"` (TensorBoard, `monitor_history.csv`, dashboards). Old layout: `{DRIVE_ROOT}/checkpoints/<name>` + `{DRIVE_ROOT}/runs/<name>`.
+  - Changed in the COLAB OVERRIDES default and in every commented test block that recomputes the paths (T05, T04, T01 debug, T01 Step 6), so uncommenting a block can't bring the old layout back.
+  - Experiment notebooks: already one `OUT_DIR` per `RUN_NAME` (and per backbone in Exp 3, T13); no change.
+  - Recorded as a rule in `docs/context/project_context.md` (loaded in both developers' sessions).
+- **Where:** `Train_3D_full.ipynb` cell 3 (8 lines); `docs/context/project_context.md` (Environment).
+- **Affects:** D-036 follow-up (the Step 6 run's folder is now the default layout, not a one-off). Existing Drive folders are not moved: run_01/run_02 checkpoints and the T04/T05/T01 debug runs stay in `checkpoints/<name>/` and `runs/<name>/`, so paths already written in task files, `project_context.md` (run_02 / run_01 checkpoints) and Munther's evaluation notebooks stay valid. New checkpoints (from `lambda_tuning_run` on) are at `<DRIVE_ROOT>/<name>/checkpoints/anyup3d_step….pth`; evaluation code that builds checkpoint paths for them must use that. The local (non-Colab) `TrainConfig` defaults (`checkpoints/anyup3d`, `runs/anyup3d`) are unchanged; every Colab run overrides them.
