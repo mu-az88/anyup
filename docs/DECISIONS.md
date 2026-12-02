@@ -400,3 +400,17 @@ Entry format:
 - **Where:** the files above, `docs/plan/P1_training_pipeline/T03_training_retire_train_3d_script.md`, `plan.md` Task Index.
 - **Affects:** Answers the open question in Munther's P1 plan ("Issues for P2"). D-017 / D-018 (plan) carried out as answered. The reusable pieces of `train_3d.py` (atomic checkpoint write, best-checkpoint tracking, `t_k` expansion on resume) are retired with it (Q4); take them from `trash can/` or git history if needed. `checkpoints/anyup3d/` smoke-run files kept (Q5), but a full local `pytest` no longer rewrites them (the smoke test was the cause, D-031 note). Memory note "`test_smoke_train3d.py` fails on Windows" no longer applies. `train.py` (2D) and `train_3d_full.py` (read-only reference, D-012) unchanged. Closed task files that still name `train_3d.py` / `config/anyup3d_train.yaml` stay as historical records.
 - **Follow-up (2026-11-26, `main`):** merged into `main` at Muaaz's request (`7820013`, merge commit; full `pytest` 341 passed / 5 skipped / 2 `cv2` errors on the merged tree). `chore/retire-train-3d-script` deleted locally (tip `9973d07`, an ancestor of `main`; never pushed).
+
+## D-035 — Issues-file triage; A4 becomes T06_training (crop-as-target), task file only
+- **Date:** 2026-11-26
+- **Branch:** main (docs only)
+- **Decision:** At Muaaz's request:
+  - New `docs/issues & improvements/training_pipeline_issues_triage.md` checks each item of `training_pipeline_issues.md` (unverified list) against `main` `c4e6fcf`.
+  - Items are now turned into tasks one by one, each confirmed by Muaaz in chat. Items that match the code exactly become tasks; items whose md text is wrong get the md fixed first.
+  - First item, A4 → **T06_training** (`T06_training_crop_as_target.md`), status `todo`. The file records the discussion: the current 2× scheme, what AnyUp 2D does (fixed r = 2, guide at 224, 4 crops per image), the tunables (r and the others), the minimum source size per r (224·r px short side), and paper memory estimates (nothing measured).
+  - Issues-file corrections in A4:
+    - Exp 3 is 7×7 → 56×56 (8×), not 14 → 56 (4×).
+    - "r = 4 (matching Exp 3)" was wrong.
+    - Added a Notes bullet: AnyUp 2D trains only at r = 2; r = 4 needs ≥ 896 px, which 720p doesn't have.
+- **Where:** `docs/issues & improvements/training_pipeline_issues.md` (A4), the triage file, `docs/plan/P1_training_pipeline/T06_training_crop_as_target.md`, `plan.md` Task Index.
+- **Affects:** No code changed. The issues file stays an unverified list apart from the corrected lines. T06's Q&A (dataset, r, guide resolution, K crops, validation r) is open; any run at r ≥ 2 needs an OOM estimate and Muaaz's OK first.

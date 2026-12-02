@@ -115,7 +115,7 @@ def get_temporal_lambda(step):
 ## 4. The training task doesn't match the inference task
 
 ### Problem
-- **Different ratio.** Training always upsamples 7×7 → 14×14 (2×). Exp 3 upsamples 14×14 → 56×56 (4×), and figures at 224×224 are 16×. The model never practices the ratios it's evaluated on and is never supervised finer than 14×14.
+- **Different ratio.** Training always upsamples 7×7 → 14×14 (2×). Exp 3 upsamples 7×7 → 56×56 (8×; Video Swin-T features are 7×7 at 224 px), and Exp 2 and the figures at 224×224 are 16×. The model never practices the ratios it's evaluated on and is never supervised finer than 14×14.
 - **Different input.** At inference, the input is real teacher features of a sharp frame at native 14×14. In training, it's features of a blurry image (112 px upscaled to 224), bilinearly shrunk to 7×7.
 
 ### Fix
@@ -131,13 +131,14 @@ zoomed crop ─► teacher ─► 14×14 target ──────────�
 3. Add a pair sampler that returns `full`, `zoom` and the crop offset in output cells.
 4. Training step: `pred_full = anyup(full, teacher(full), output_size=(14r, 14r))`, then `pred_feats = pred_full[..., oy:oy+14, ox:ox+14]` vs. `teacher(zoom)`.
 5. Input consistency on `pred_full`; RGB gate (if kept) on `zoom`; self-consistency off at first.
-6. Validate at a fixed r = 4 (matching Exp 3) with a center crop.
+6. Validate at a fixed r = 4 (the largest training ratio; Exp 3 is 8×, Exp 2 16×) with a center crop.
 7. Checks: at r = 1 the task becomes identity (loss → ~0); compare PCA of prediction vs. target for alignment; measure VRAM at r = 4, T = 8.
 
 ### Notes
 - This is the largest change: a new dataset, a new sampler, and up to 16× more query pixels at r = 4. Do it after the 2D-vs-3D baseline experiment and fixes 1–3.
 - It's worth an ablation row: fixed synthetic 2× vs. crop-as-target {2, 4}.
 - Known trade-off: the teacher sees less context in a zoomed crop, so the target isn't a perfect high-res version. This is the accepted compromise in this line of work.
+- _(2026-11-26, triage: now task T06_training, `docs/plan/P1_training_pipeline/T06_training_crop_as_target.md`. AnyUp 2D trains at a fixed r = 2 only, so the ratio argument above is weaker than stated; r = 4 needs a source short side ≥ 896 px, which 720p doesn't have.)_
 
 ---
 

@@ -24,3 +24,4 @@ Task IDs run across all of Muaaz's plans (`P2_training` continues from the last 
 | T03_training | Retire `train_3d.py`; `Train_3D_full.ipynb` is the training entry point | — | done (D-034; pytest 415 → 341 passed, −74 as planned); merged (`7820013`) | `T03_training_retire_train_3d_script.md` |
 | T04_training | Compute the image half once per training step, so T=8 fits on a T4 (S14) | — | done (D-031; T=8 10.26 GiB on a T4); merged (`726dd0c`) | `T04_training_shared_image_encoding.md` |
 | T05_training | Training monitor module: speed, memory, validation time, NaN and out-of-memory checks in every run (before T04) | — | done (D-028; merged, `547977c`) | `T05_training_train_monitor.md` |
+| T06_training | Crop-as-target training: input = sharp full frame, target = zoomed crop (issues file A4) | — | todo (task file written, D-035; Q&A not started) | `T06_training_crop_as_target.md` |
