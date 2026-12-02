@@ -6,7 +6,7 @@
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | — (not created yet; from `main` when the task starts) |
 | Status | todo |
-| Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. |
+| Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. D-036 (2026-12-02): one change per run; the real T06 run is R3, after R1 (T01 Step 6) and R2 (new data, 2× scheme, also the ablation baseline). Implementing and testing T06 needs neither. |
 | Blocks | — |
 
 > **Before Q&A / execution, remind Muaaz of the four "Read first" sections below:** the memory notes, what AnyUp 2D does, the tunable hyperparameters (r and the others), and the minimum source video size per ratio. They were discussed on 2026-11-26 and are not yet decisions.
@@ -167,3 +167,4 @@ _Updated live during implementation. Per step: what changed, files touched, test
   - "r = 4 matching Exp 3" was wrong.
   - Added a Notes bullet pointing here.
   Status `todo`; Q&A not started.
+- **2026-12-02: run order set (D-036).** Discussed while starting T06's Q&A: R1 (T01 Step 6) → R2 (new data, 2× scheme) → R3 (this task's mode), one change per run, λ fixed after R1. "Depends on" updated. T06's Q&A (Q1–Q12 posted in chat on 2026-12-02, incl. the new benchmark ratio r = 4 from Munther's T12/T13) is paused while R1 is set up; no answers yet.

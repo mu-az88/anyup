@@ -414,3 +414,17 @@ Entry format:
     - Added a Notes bullet: AnyUp 2D trains only at r = 2; r = 4 needs ≥ 896 px, which 720p doesn't have.
 - **Where:** `docs/issues & improvements/training_pipeline_issues.md` (A4), the triage file, `docs/plan/P1_training_pipeline/T06_training_crop_as_target.md`, `plan.md` Task Index.
 - **Affects:** No code changed. The issues file stays an unverified list apart from the corrected lines. T06's Q&A (dataset, r, guide resolution, K crops, validation r) is open; any run at r ≥ 2 needs an OOM estimate and Muaaz's OK first.
+
+## D-036 — One change per training run (R1 → R2 → R3); T01 Step 6 (R1) settings
+- **Date:** 2026-12-02
+- **Branch:** `run/t01-lambda-tune` (from `main` `aabe057`)
+- **Decision:** At Muaaz's request ("we changed two things at the same time and we want to see if both work"):
+  - Each training run changes one thing:
+    - R1 = T01_training Step 6: UCF-101, current 2× scheme, λ tuned.
+    - R2 = new high-res data, 2× scheme, λ fixed from R1.
+    - R3 = new data, crop-as-target (T06_training), λ fixed. R2 is also T06's ablation baseline.
+  - R1 settings (T01 Q8–Q11): T4; real defaults (λ 0.2, warmup 5000, T=2 bs 2 / T=4 bs 1 from 0 / 5000, validation every 1000); `max_steps` stays 50,000 (it is the cosine LR `T_max`) and the run is stopped by hand after step 11,000; after λ is chosen, later runs start fresh from the 2D initialization.
+  - Exp 2 on the R1 checkpoint skipped (S21).
+  - Commented "T01 Step 6" block in `Train_3D_full.ipynb` cell 3 (`experiment_name = "t01_lambda_tune"`). `REPO_BRANCH` stays `"main"`: no `anyup/` code changes.
+- **Where:** `Train_3D_full.ipynb` cell 3; `T01_training_temporal_dynamics_loss.md` (Q8–Q11, Step 6, log); `docs/skipped_and_future_concerns.md` (S21); `plan.md` Task Index.
+- **Affects:** D-032 (T01's Step 6 is no longer deferred). T06_training's "Depends on" order: real T06 runs come after R1 and after the dataset (A5); implementing T06 needs neither. D-008 branch rule kept (own branch per task).
