@@ -1,4 +1,4 @@
-# Briefing: T06_training (issue A5, training data and augmentation)
+# Briefing: T07_training (issue A5, training data and augmentation)
 
 _Self-contained context for a design discussion outside the repo. Bring the decisions back as answers to Q1–Q13 at the end._
 
@@ -67,7 +67,7 @@ Other relevant facts:
 Recommendations are marked ★. They are suggestions, not decisions.
 
 1. **Scope.** Which sub-items: (a) resize, (b) flip + colour jitter, (c) random stride, (d) failure logging, (e) dataset expansion? ★ a–d here; (e) as its own task decided with A4.
-2. **Task ID / branch.** ★ `T06_training`, branch `fix/training-data-augmentation`.
+2. **Task ID / branch.** ★ `T07_training`, branch `fix/training-data-augmentation`.
 3. **Dataset.** A) UCF-101 top-10 (now); B) full UCF-101 (13,320 videos, ~6.5 GB, still 240 px); C) Kinetics subset (mixed resolution, download friction); D) YouTube-VOS (720p, ~4.5k videos, supports A4). ★ Keep A in this task, make the loader dataset-agnostic; choose B/C/D together with A4.
 4. **Resize.** A) short side → 256, random 256×256 crop, then the existing 224 tube crop; B) short side → 256, keep 341×256 and let the tube crop range over the full width; C) short side → 224, single crop. ★ B (simplest, most spatial variety, one crop stage).
 5. **Flip.** A) horizontal, p = 0.5, same for all frames ★; B) none.
@@ -89,4 +89,4 @@ Recommendations are marked ★. They are suggestions, not decisions.
 
 ## 8. What to bring back
 
-A list like `Q1: …, Q2: …, … Q13: …`, plus any changed order of tasks. The answers go into the task file `T06_training_data_and_augmentation.md` before any code is written.
+A list like `Q1: …, Q2: …, … Q13: …`, plus any changed order of tasks. The answers go into the task file `T07_training_data_and_augmentation.md` before any code is written.

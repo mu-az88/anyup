@@ -1,4 +1,4 @@
-"""T06_training step 1: probe, check and convert training videos (Inter4K).
+"""T07_training step 1: probe, check and convert training videos (Inter4K).
 
 CPU only: PyAV + numpy + the FFmpeg binary (subprocess). No torch, so CPU pytest can run it.
 

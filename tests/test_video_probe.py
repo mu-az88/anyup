@@ -1,4 +1,4 @@
-"""T06_training step 1: anyup.data.training.video_probe on tiny synthetic videos (CPU only).
+"""T07_training step 1: anyup.data.training.video_probe on tiny synthetic videos (CPU only).
 
 Videos are written with PyAV's built-in mpeg4 encoder; the FFmpeg tests need the `ffmpeg` binary
 with libx264 (present on Colab) and are skipped without it.

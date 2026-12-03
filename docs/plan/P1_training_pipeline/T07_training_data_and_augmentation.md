@@ -1,13 +1,13 @@
-# T06_training — Training data: aspect-correct resize, clip augmentation, temporal stride, decode-failure logging, Inter4K dataset (issue A5)
+# T07_training — Training data: aspect-correct resize, clip augmentation, temporal stride, decode-failure logging, Inter4K dataset (issue A5)
 
 | Field | Value |
 |---|---|
-| Task ID | T06_training |
+| Task ID | T07_training |
 | Plan | P1_training (`plan.md`); source: issue **A5** in `docs/issues & improvements/training_pipeline_issues.md` ("5. The data is narrow and weakly augmented") |
 | Branch | `fix/training-data-augmentation` (Q2) |
 | Status | in progress (step 1: Inter4K analysis code written, Colab run pending) |
 | Depends on | Teacher 16-frame fix (done, D-023), T05_training monitor (done, D-028) |
-| Blocks | A4 crop-as-target (needs higher-resolution video; with Inter4K (Q3) A4 at r=4 becomes possible, see Dataset section) |
+| Blocks | A4 crop-as-target = Muaaz's **T06_training** (`T06_training_crop_as_target.md`, D-035; needs higher-resolution video; with Inter4K (Q3) A4 at r=4 becomes possible, see Dataset section) |
 
 ## Goal
 
@@ -36,13 +36,13 @@ Make the training data less narrow and less trivial: stop stretching frames, add
 
 ## Q&A (decisions agreed before implementation)
 
-_Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-035). Q4–Q10, Q12, Q13 pending. Briefing for the discussion: `T06a_training_briefing.md` (this folder)._
+_Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-038). Q4–Q10, Q12, Q13 pending. Briefing for the discussion: `T07a_training_briefing.md` (this folder)._
 
 | # | Question | Options | Answer |
 |---|---|---|---|
 | 1 | Which A5 sub-items are in this task? | (a) resize, (b) flip + colour jitter, (c) random stride, (d) failure logging, (e) dataset expansion. Recommendation: a–d here; (e) its own task, decided together with A4 | **a–e all in this task** (2026-12-03) |
-| 2 | Task ID and branch name | `T06_training` + `fix/training-data-augmentation` (recommended) / other | **`T06_training`, branch `fix/training-data-augmentation`** (2026-12-03) |
-| 3 | Dataset for the next training run | A) keep UCF-101 top-10; B) full UCF-101 (13,320 videos, 320×240, ~6.5 GB); C) Kinetics subset; D) YouTube-VOS (720p, needed for A4 r=4). Recommendation: decide with A4; for this task keep A and make the loader dataset-agnostic | **Inter4K only** for training (train split). **UCF-101 is not used at all** (no UCF run, no UCF ablation row; revised 2026-12-03, round 2). DAVIS-2017 is used for the experiments. Other options were rejected: YouTube-VOS 2019 (train frames at 6 fps only, so no small strides), Kinetics-400 (~1,400 known corrupt videos), full UCF-101 (320×240, too low-res for A4). Constraints: see Dataset section. (2026-12-03, D-035) |
+| 2 | Task ID and branch name | `T07_training` + `fix/training-data-augmentation` (recommended) / other | **`T07_training`, branch `fix/training-data-augmentation`** (2026-12-03) |
+| 3 | Dataset for the next training run | A) keep UCF-101 top-10; B) full UCF-101 (13,320 videos, 320×240, ~6.5 GB); C) Kinetics subset; D) YouTube-VOS (720p, needed for A4 r=4). Recommendation: decide with A4; for this task keep A and make the loader dataset-agnostic | **Inter4K only** for training (train split). **UCF-101 is not used at all** (no UCF run, no UCF ablation row; revised 2026-12-03, round 2). DAVIS-2017 is used for the experiments. Other options were rejected: YouTube-VOS 2019 (train frames at 6 fps only, so no small strides), Kinetics-400 (~1,400 known corrupt videos), full UCF-101 (320×240, too low-res for A4). Constraints: see Dataset section. (2026-12-03, D-038) |
 | 4 | Resize mode (a) | A) short side → 256, random crop 256×256, then the existing 224 tube crop (two-stage, keeps current shapes); B) short side → 256, keep 341×256 and let `sample_tube_crop` pick x over the full width (more jitter, one crop); C) short side → 224, single 224 crop (no 256 stage) | _pending_ |
 | 5 | Flip (b) | A) horizontal flip p = 0.5, same for all 16 frames; B) no flip | _pending_ |
 | 6 | Colour jitter (b): which ops and strength | A) brightness/contrast/saturation 0.2–0.4, hue 0.05–0.1, same params for all frames (torchvision `ColorJitter` sampled once per clip); B) brightness/contrast only (as `augmentations.py`); C) none. The teacher sees the jittered frames too, so GT stays consistent | _pending_ |
@@ -64,7 +64,7 @@ _Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-035). Q4–Q10, Q12, Q13 pendin
 
 ## Dataset: Inter4K (Q3)
 
-**Decision:** Inter4K is chosen. Its facts are **not verified yet** (S21); a Colab download-and-analysis notebook will measure them, and its numbers drive the loader design.
+**Decision:** Inter4K is chosen. Its facts are **not verified yet** (S22); a Colab download-and-analysis notebook will measure them, and its numbers drive the loader design.
 
 **What the sources say (read 2026-12-03, unverified):** README `github.com/alexandrosstergiou/Inter4K` and the project site `alexandrosstergiou.github.io/datasets/Inter4K/`:
 - One download, `https://tinyurl.com/inter4KUHD` (Release 1.0, 2021), 4K 60 fps, "~15GB"; no login stated. Lower resolutions / frame rates are not downloadable; `resolution_changes.py` makes them locally with FFmpeg.
@@ -81,7 +81,7 @@ _Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-035). Q4–Q10, Q12, Q13 pendin
 3. **fps-aware stride.** Current recipe: stride 4 at ~25 fps ≈ 0.16 s per step; at 60 fps that is stride ≈ 10. Define the stride at a reference fps (or in seconds) and convert per video, so the time step stays comparable to the old ~25 fps recipe (and to DAVIS at ~24 fps). The stride set itself is Q8. Clip budget: 5 s × 60 fps = 300 frames; 16 frames at stride 10 span 151 frames, so it fits.
 4. **Train split only** (≈ 800 clips). Val/test may be used later for B5 validation. Never train on DAVIS frames.
 5. **Size risk.** ≈ 800 clips < the 1,171 UCF top-10 videos used so far. Watch for overfitting in the T05 monitor.
-6. **Attribution:** no UCF run (round 2), so the effect of the new data and of the new augmentation can't be separated (S22).
+6. **Attribution:** no UCF run (round 2), so the effect of the new data and of the new augmentation can't be separated (S23).
 7. **A4 link.** Inter4K makes A4 crop-as-target at r=4 possible (needs a short side of roughly ≥ 900 px, i.e. 1080p+). Record this in the A4 notes; A4 stays out of scope here.
 
 ## Design
@@ -112,7 +112,7 @@ _Step 1 (Inter4K download + analysis) below. Loader design (a–d) follows after
 ## Steps
 
 1. Step 1 module + CPU tests + analysis notebook (Design); you run steps 1–5 on Colab and paste the summary.
-2. Agree on the encoding candidate → full conversion (`RUN_FULL = True`), summary pasted back; S21 checked.
+2. Agree on the encoding candidate → full conversion (`RUN_FULL = True`), summary pasted back; S22 checked.
 3. Loader (a–d) — after Q4–Q10, Q12, Q13.
 
 ## Tests / Regression Checks
@@ -132,12 +132,14 @@ _To be filled after Q&A._
 
 _Updated live during implementation._
 
-- 2026-12-02 — Task file created (status Q&A). Current state checked in code; two statements in the A5 issue text found out of date (consecutive frames; Exp 3 at ~2 fps). Briefing `T06a_training_briefing.md` written for the decision discussion.
-- 2026-12-03 — Round 2 (same day): UCF dropped entirely (Inter4K only for training, DAVIS-2017 for experiments); Q11 notebook clones normally (the fetch + checkout note removed); larger scope (a–e) confirmed, unchecked items go to the skipped file: S21 (Inter4K facts unverified, to be measured by a Colab analysis notebook), S22 (no UCF row, data vs augmentation effect not separable). Inter4K sources read: no published split lists (only "80-10-10"), `resolution_changes.py` unreliable, licence CC BY-NC-SA 4.0. D-035 revised in place (uncommitted). Round 3: Q14–Q21 answered (split, Exp 1 kept, regression check on Inter4K, probe module, 1080p control variable, 4K zip kept on Drive, checkpointed one-time conversion, encoding chosen for training cost + quality). Step 1 design written; waiting for OK.
+- 2026-12-02 — Task file created (status Q&A). Current state checked in code; two statements in the A5 issue text found out of date (consecutive frames; Exp 3 at ~2 fps). Briefing `T07a_training_briefing.md` written for the decision discussion.
+- 2026-12-03 — Round 2 (same day): UCF dropped entirely (Inter4K only for training, DAVIS-2017 for experiments); Q11 notebook clones normally (the fetch + checkout note removed); larger scope (a–e) confirmed, unchecked items go to the skipped file: S22 (Inter4K facts unverified, to be measured by a Colab analysis notebook), S23 (no UCF row, data vs augmentation effect not separable). Inter4K sources read: no published split lists (only "80-10-10"), `resolution_changes.py` unreliable, licence CC BY-NC-SA 4.0. D-038 revised in place (uncommitted). Round 3: Q14–Q21 answered (split, Exp 1 kept, regression check on Inter4K, probe module, 1080p control variable, 4K zip kept on Drive, checkpointed one-time conversion, encoding chosen for training cost + quality). Step 1 design written; waiting for OK.
 - 2026-12-03 — Design OK'd. Tests run on Colab (no local env with `av` / `torch`), Monzir clones the repo there. **Step 1 implemented (not run yet):**
   - `anyup/data/training/video_probe.py` (new): `probe_header`, `decode_check` (frozen pairs / longest frozen run on a 64² grey copy, threshold mean |Δ| 0.5), `summarize_probe`, `make_split`, `safe_extract_zip`, `list_videos` (refuses duplicate clip names), `ffmpeg_downscale_cmd` / `run_ffmpeg` / `ffmpeg_quality` (PSNR + SSIM), `read_clip` / `read_clip_time` (sequential as cell 17, or seek), `ConversionCheckpoint` (copy to `.part` + rename, then atomic manifest; refuses a different config in the same folder).
   - `tests/test_video_probe.py` (new, 18 test cases incl. parametrized; FFmpeg ones skip without `ffmpeg`): probe fields, missing file, moving / frozen / truncated clips, summary, split sizes + determinism + duplicates, zip-slip refusal, listing, read indices in both modes across GOP boundaries, read timing, command flags, landscape + portrait short side, PSNR/SSIM, checkpoint batch save + resume + config mismatch.
   - `experiments/diagnostics/inter4k_prepare.ipynb` (new, 9 cells): 1 repo/deps, 2 pytest, 3 config, 4 download to Drive + SHA-256 + safe unzip, 5 4K probe, 6 split (written once, then only checked), 7 encoding trial (3 candidates: CRF 18 default GOP / CRF 18 GOP 10 / CRF 14; size, projected GB, PSNR/SSIM vs lossless 1080p, sequential and seek read time at 16 × stride 10), 8 full conversion (`RUN_FULL`, `CHOSEN`, every 10 clips to Drive), 9 summary JSON.
   - Local check only: `py_compile` of module, tests and every notebook cell. **Nothing has been run with PyAV / FFmpeg yet.**
   - Not decided by you, chosen by me (change if wrong): `SPLIT_SEED = 0`; Drive folder `MyDrive/anyup3d/inter4k`; output folder per (size, encoder) `1080p_<candidate>`; all clips (train + val + test) are converted; Lanczos downscale; audio dropped.
-- 2026-12-03 — Q&A round 1 answered (D-035): Q1 a–e all in this task (scope gains (e), against the recommendation to split it); Q2 `T06_training` / `fix/training-data-augmentation`; Q3 Inter4K train split, UCF top-10 kept; Q11 module `anyup/data/training/clip_dataset.py`. Added the Dataset section (Inter4K facts to verify, constraints 1–7) and the 60 fps stride test. Q11's "git pull the branch" recorded as fetch + checkout (CLAUDE.md branch rule). Still open: Q4–Q10, Q12, Q13; run order (constraint 6); 1080p vs 720p copy.
+- 2026-12-03 — Q&A round 1 answered (D-038): Q1 a–e all in this task (scope gains (e), against the recommendation to split it); Q2 `T07_training` / `fix/training-data-augmentation`; Q3 Inter4K train split, UCF top-10 kept; Q11 module `anyup/data/training/clip_dataset.py`. Added the Dataset section (Inter4K facts to verify, constraints 1–7) and the 60 fps stride test. Q11's "git pull the branch" recorded as fetch + checkout (CLAUDE.md branch rule). Still open: Q4–Q10, Q12, Q13; run order (constraint 6); 1080p vs 720p copy.
+- 2026-12-03 — **Renumbered at the merge with `origin/main`** (Muaaz had already used T06_training for A4 crop-as-target, D-035–D-037 and S21): this task T06_training → **T07_training** (Monzir's choice), files `T07_training_data_and_augmentation.md` / `T07a_training_briefing.md`; D-035/D-036 → **D-038/D-039**; S21/S22 → **S22/S23**. Same renames in `video_probe.py`, `test_video_probe.py`, `inter4k_prepare.ipynb` (comments / title only). Branch name unchanged. Noted for later (not changed): Muaaz's D-036 run plan has R1 (T01 Step 6, λ tuning) on UCF-101 and R2 = new high-res data; this task drops UCF for training.
+

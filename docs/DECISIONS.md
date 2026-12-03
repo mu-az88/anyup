@@ -401,17 +401,56 @@ Entry format:
 - **Affects:** Answers the open question in Munther's P1 plan ("Issues for P2"). D-017 / D-018 (plan) carried out as answered. The reusable pieces of `train_3d.py` (atomic checkpoint write, best-checkpoint tracking, `t_k` expansion on resume) are retired with it (Q4); take them from `trash can/` or git history if needed. `checkpoints/anyup3d/` smoke-run files kept (Q5), but a full local `pytest` no longer rewrites them (the smoke test was the cause, D-031 note). Memory note "`test_smoke_train3d.py` fails on Windows" no longer applies. `train.py` (2D) and `train_3d_full.py` (read-only reference, D-012) unchanged. Closed task files that still name `train_3d.py` / `config/anyup3d_train.yaml` stay as historical records.
 - **Follow-up (2026-11-26, `main`):** merged into `main` at Muaaz's request (`7820013`, merge commit; full `pytest` 341 passed / 5 skipped / 2 `cv2` errors on the merged tree). `chore/retire-train-3d-script` deleted locally (tip `9973d07`, an ancestor of `main`; never pushed).
 
-## D-035 — T06_training: Inter4K is the only training set; all of A5 in one task
+## D-035 — Issues-file triage; A4 becomes T06_training (crop-as-target), task file only
+- **Date:** 2026-11-26
+- **Branch:** main (docs only)
+- **Decision:** At Muaaz's request:
+  - New `docs/issues & improvements/training_pipeline_issues_triage.md` checks each item of `training_pipeline_issues.md` (unverified list) against `main` `c4e6fcf`.
+  - Items are now turned into tasks one by one, each confirmed by Muaaz in chat. Items that match the code exactly become tasks; items whose md text is wrong get the md fixed first.
+  - First item, A4 → **T06_training** (`T06_training_crop_as_target.md`), status `todo`. The file records the discussion: the current 2× scheme, what AnyUp 2D does (fixed r = 2, guide at 224, 4 crops per image), the tunables (r and the others), the minimum source size per r (224·r px short side), and paper memory estimates (nothing measured).
+  - Issues-file corrections in A4:
+    - Exp 3 is 7×7 → 56×56 (8×), not 14 → 56 (4×).
+    - "r = 4 (matching Exp 3)" was wrong.
+    - Added a Notes bullet: AnyUp 2D trains only at r = 2; r = 4 needs ≥ 896 px, which 720p doesn't have.
+- **Where:** `docs/issues & improvements/training_pipeline_issues.md` (A4), the triage file, `docs/plan/P1_training_pipeline/T06_training_crop_as_target.md`, `plan.md` Task Index.
+- **Affects:** No code changed. The issues file stays an unverified list apart from the corrected lines. T06's Q&A (dataset, r, guide resolution, K crops, validation r) is open; any run at r ≥ 2 needs an OOM estimate and Muaaz's OK first.
+
+## D-036 — One change per training run (R1 → R2 → R3); T01 Step 6 (R1) settings
+- **Date:** 2026-12-02
+- **Branch:** `run/t01-lambda-tune` (from `main` `aabe057`)
+- **Decision:** At Muaaz's request ("we changed two things at the same time and we want to see if both work"):
+  - Each training run changes one thing:
+    - R1 = T01_training Step 6: UCF-101, current 2× scheme, λ tuned.
+    - R2 = new high-res data, 2× scheme, λ fixed from R1.
+    - R3 = new data, crop-as-target (T06_training), λ fixed. R2 is also T06's ablation baseline.
+  - R1 settings (T01 Q8–Q11): T4; real defaults (λ 0.2, warmup 5000, T=2 bs 2 / T=4 bs 1 from 0 / 5000, validation every 1000); `max_steps` stays 50,000 (it is the cosine LR `T_max`) and the run is stopped by hand after step 11,000; after λ is chosen, later runs start fresh from the 2D initialization.
+  - Exp 2 on the R1 checkpoint skipped (S21).
+  - Commented "T01 Step 6" block in `Train_3D_full.ipynb` cell 3 (`experiment_name = "t01_lambda_tune"`). `REPO_BRANCH` stays `"main"`: no `anyup/` code changes.
+- **Where:** `Train_3D_full.ipynb` cell 3; `T01_training_temporal_dynamics_loss.md` (Q8–Q11, Step 6, log); `docs/skipped_and_future_concerns.md` (S21); `plan.md` Task Index.
+- **Affects:** D-032 (T01's Step 6 is no longer deferred). T06_training's "Depends on" order: real T06 runs come after R1 and after the dataset (A5); implementing T06 needs neither. D-008 branch rule kept (own branch per task).
+- **Follow-up (2026-12-02, `run/t01-lambda-tune`):** run renamed `lambda_tuning_run`, with one Drive folder per run (`{DRIVE_ROOT}/lambda_tuning_run/checkpoints` and `.../logs`) instead of `checkpoints/<name>` + `runs/<name>` (Muaaz). Only this run's cell 3 block; other runs keep the old layout.
+
+## D-037 — One Drive folder per run, for all coming runs (both developers)
+- **Date:** 2026-12-02
+- **Branch:** `run/t01-lambda-tune`
+- **Decision:** At Muaaz's request ("I want this one run folder approach in all coming runs … so Munther uses it too"): every run, by either developer, writes all of its output into one Drive folder named after the run, `<DRIVE_ROOT>/<run name>/`.
+  - Training (`Train_3D_full.ipynb` cell 3): `cfg.checkpoint_dir = f"{DRIVE_ROOT}/{cfg.experiment_name}/checkpoints"` and `cfg.log_dir = f"{DRIVE_ROOT}/{cfg.experiment_name}/logs"` (TensorBoard, `monitor_history.csv`, dashboards). Old layout: `{DRIVE_ROOT}/checkpoints/<name>` + `{DRIVE_ROOT}/runs/<name>`.
+  - Changed in the COLAB OVERRIDES default and in every commented test block that recomputes the paths (T05, T04, T01 debug, T01 Step 6), so uncommenting a block can't bring the old layout back.
+  - Experiment notebooks: already one `OUT_DIR` per `RUN_NAME` (and per backbone in Exp 3, T13); no change.
+  - Recorded as a rule in `docs/context/project_context.md` (loaded in both developers' sessions).
+- **Where:** `Train_3D_full.ipynb` cell 3 (8 lines); `docs/context/project_context.md` (Environment).
+- **Affects:** D-036 follow-up (the Step 6 run's folder is now the default layout, not a one-off). Existing Drive folders are not moved: run_01/run_02 checkpoints and the T04/T05/T01 debug runs stay in `checkpoints/<name>/` and `runs/<name>/`, so paths already written in task files, `project_context.md` (run_02 / run_01 checkpoints) and Munther's evaluation notebooks stay valid. New checkpoints (from `lambda_tuning_run` on) are at `<DRIVE_ROOT>/<name>/checkpoints/anyup3d_step….pth`; evaluation code that builds checkpoint paths for them must use that. The local (non-Colab) `TrainConfig` defaults (`checkpoints/anyup3d`, `runs/anyup3d`) are unchanged; every Colab run overrides them.
+
+## D-038 — T07_training: Inter4K is the only training set; all of A5 in one task
 - **Date:** 2026-12-03
 - **Branch:** `main` (planning only; task branch `fix/training-data-augmentation` not created yet)
-- **Decision:** Q&A rounds 1–2 of T06_training: (Q1) all A5 sub-items a–e in this task; unchecked items go to `docs/skipped_and_future_concerns.md` (S21, S22) instead of blocking it; (Q2) branch `fix/training-data-augmentation`; (Q3) **Inter4K** (train split) is the only training set; **UCF-101 is no longer used** (no UCF run or ablation row); DAVIS-2017 is used for the experiments. Train from a downscaled copy on Drive, never decode 4K online. Inter4K facts are unverified (S21); a Colab download-and-analysis notebook will measure them. The temporal stride becomes fps-aware (stride set: Q8); (Q11) dataset code moves to `anyup/data/training/clip_dataset.py` with CPU tests, notebook cell 17 imports it; the notebook clones the repo normally. Rejected: YouTube-VOS 2019 (6 fps train frames), Kinetics-400 (corrupt videos), UCF-101 (low-res, narrow). _(Round 1 kept UCF top-10 as a second dataset; revised the same day, before commit.)_
-- **Where:** `docs/plan/P1_training_pipeline/T06_training_data_and_augmentation.md` (Q&A, Dataset section), `plan.md` Task Index, S21–S22.
-- **Affects:** D-020 (UCF-101 top-10 archive on Drive): no longer used for training. D-001 (stride 4): defined at ~25 fps; to be expressed fps-aware. Training validation currently uses the UCF test split, so it needs a new source (Q10). Opens A4 crop-as-target at r=4 (needs 1080p+). ≈ 800 training clips (< 1,171 UCF top-10) is an overfitting risk to watch in the T05 monitor (D-028). Inter4K licence is CC BY-NC-SA 4.0 (non-commercial).
+- **Decision:** Q&A rounds 1–2 of T07_training: (Q1) all A5 sub-items a–e in this task; unchecked items go to `docs/skipped_and_future_concerns.md` (S22, S23) instead of blocking it; (Q2) branch `fix/training-data-augmentation`; (Q3) **Inter4K** (train split) is the only training set; **UCF-101 is no longer used** (no UCF run or ablation row); DAVIS-2017 is used for the experiments. Train from a downscaled copy on Drive, never decode 4K online. Inter4K facts are unverified (S22); a Colab download-and-analysis notebook will measure them. The temporal stride becomes fps-aware (stride set: Q8); (Q11) dataset code moves to `anyup/data/training/clip_dataset.py` with CPU tests, notebook cell 17 imports it; the notebook clones the repo normally. Rejected: YouTube-VOS 2019 (6 fps train frames), Kinetics-400 (corrupt videos), UCF-101 (low-res, narrow). _(Round 1 kept UCF top-10 as a second dataset; revised the same day, before commit.)_
+- **Where:** `docs/plan/P1_training_pipeline/T07_training_data_and_augmentation.md` (Q&A, Dataset section), `plan.md` Task Index, S22–S23.
+- **Affects:** Renumbered at the merge with Muaaz's `main` (was D-035; the task was T06_training, now T07_training; S21/S22 → S22/S23). D-036 (Muaaz's run plan): R2 "new high-res data" is this dataset; R1 (T01 Step 6) still trains on UCF-101, which this decision drops for later runs. D-035 / T06_training (crop-as-target) is the A4 task this dataset enables. D-020 (UCF-101 top-10 archive on Drive): no longer used for training. D-001 (stride 4): defined at ~25 fps; to be expressed fps-aware. Training validation currently uses the UCF test split, so it needs a new source (Q10). Opens A4 crop-as-target at r=4 (needs 1080p+). ≈ 800 training clips (< 1,171 UCF top-10) is an overfitting risk to watch in the T05 monitor (D-028). Inter4K licence is CC BY-NC-SA 4.0 (non-commercial).
 
-## D-036 — T06_training step 1: Inter4K probe module + download / analysis / conversion notebook
+## D-039 — T07_training step 1: Inter4K probe module + download / analysis / conversion notebook
 - **Date:** 2026-12-03
-- **Branch:** `fix/training-data-augmentation` (to be created by Monzir; code written on the working tree of `main`, uncommitted)
+- **Branch:** `fix/training-data-augmentation` (to be created by Monzir; code committed on `main` as `39c5320`, then merged with `origin/main`)
 - **Decision:** New `anyup/data/training/video_probe.py` (PyAV + FFmpeg, no torch) with CPU tests `tests/test_video_probe.py`, and `experiments/diagnostics/inter4k_prepare.ipynb`: download the 4K zip once to Drive, probe every clip, seeded 80/10/10 split, an encoding trial (3 H.264 candidates at 1080p: size, PSNR/SSIM, training-like read time), then a one-time resumable conversion saved to Drive every 10 clips. Our own FFmpeg command replaces Inter4K's `resolution_changes.py` (unchecked return codes, likely crash). Tests run on Colab (Cell 2).
-- **Where:** the three files above; T06_training task file (Design step 1, Implementation Log).
-- **Affects:** D-035 (Inter4K as the training set). `decode_check` is meant to back the loader's failure logging (A5 item d). The encoder is chosen only after the trial numbers come back.
-
+- **Where:** the three files above; T07_training task file (Design step 1, Implementation Log).
+- **Affects:** D-038 (Inter4K as the training set). `decode_check` is meant to back the loader's failure logging (A5 item d). The encoder is chosen only after the trial numbers come back.
