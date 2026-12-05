@@ -454,3 +454,11 @@ Entry format:
 - **Decision:** New `anyup/data/training/video_probe.py` (PyAV + FFmpeg, no torch) with CPU tests `tests/test_video_probe.py`, and `experiments/diagnostics/inter4k_prepare.ipynb`: download the 4K zip once to Drive, probe every clip, seeded 80/10/10 split, an encoding trial (3 H.264 candidates at 1080p: size, PSNR/SSIM, training-like read time), then a one-time resumable conversion saved to Drive every 10 clips. Our own FFmpeg command replaces Inter4K's `resolution_changes.py` (unchecked return codes, likely crash). Tests run on Colab (Cell 2).
 - **Where:** the three files above; T07_training task file (Design step 1, Implementation Log).
 - **Affects:** D-038 (Inter4K as the training set). `decode_check` is meant to back the loader's failure logging (A5 item d). The encoder is chosen only after the trial numbers come back.
+
+## D-040 — T07_training step 1 simplified: download → 1080p 30 fps → Drive → load check
+
+- **Date:** 2026-12-05
+- **Branch:** `fix/training-data-augmentation` (edited on local `main`, uncommitted)
+- **Decision:** Monzir: the Inter4K notebook only downloads, converts every clip to 1080p **30 fps** (CRF 18, `slow`, default GOP), saves to Drive in resumable batches of 10, and checks that every converted clip loads from Drive. The 4K probe, the seeded split and the encoding trial are removed from the notebook (module functions and tests stay). `ffmpeg_downscale_cmd` gains `fps=` (60 → 30 keeps every second frame).
+- **Where:** `experiments/diagnostics/inter4k_prepare.ipynb` (6 cells), `anyup/data/training/video_probe.py`, `tests/test_video_probe.py`.
+- **Affects:** D-039 (no encoding trial; the encoder is fixed without measurement; no split file written yet: Q14's split must be made elsewhere before training). Q8 stride: the data is now 30 fps, so a stride defined at ~25 fps converts with 30 fps.

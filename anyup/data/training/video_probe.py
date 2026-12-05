@@ -182,12 +182,15 @@ def list_videos(root) -> list:
 
 # ── FFmpeg conversion ───────────────────────────────────────────────────────
 
-def ffmpeg_downscale_cmd(src, dst, short_side, crf=18, preset="slow", gop=None, lossless=False) -> list:
-    """FFmpeg command: short side → `short_side` (aspect kept, even other side, Lanczos), fps kept,
-    audio dropped, H.264 yuv420p .mp4 with the index at the front (faststart).
+def ffmpeg_downscale_cmd(src, dst, short_side, crf=18, preset="slow", gop=None, lossless=False, fps=None) -> list:
+    """FFmpeg command: short side → `short_side` (aspect kept, even other side, Lanczos), audio dropped,
+    H.264 yuv420p .mp4 with the index at the front (faststart).
+    fps=None keeps the frame rate; fps=30 converts to 30 fps (60 → 30 keeps every second frame, no blending).
     lossless=True → H.264 qp 0 (reference for PSNR / SSIM); crf / preset / gop are then ignored."""
     s = int(short_side)                                            # 1080 in the notebook (TARGET_SHORT_SIDE)
     vf = f"scale=w='if(gt(iw,ih),-2,{s})':h='if(gt(iw,ih),{s},-2)':flags=lanczos"
+    if fps is not None:
+        vf = f"fps={fps}," + vf                                    # drop frames before scaling (cheaper)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
            "-vf", vf, "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p"]
     if lossless:

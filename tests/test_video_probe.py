@@ -171,6 +171,18 @@ def test_ffmpeg_cmd_flags():
     assert "1080" in c[c.index("-vf") + 1]
     ref = ffmpeg_downscale_cmd("in.mp4", "ref.mp4", 1080, gop=10, lossless=True)
     assert ref[ref.index("-qp") + 1] == "0" and "-crf" not in ref and "-g" not in ref
+    assert "fps=" not in c[c.index("-vf") + 1]                     # fps kept by default
+    c30 = ffmpeg_downscale_cmd("in.mp4", "out.mp4", 1080, fps=30)
+    assert c30[c30.index("-vf") + 1].startswith("fps=30,")
+
+
+@needs_ffmpeg
+def test_ffmpeg_fps_conversion(tmp_path):
+    src = write_video(tmp_path / "s.mp4", noise_frames(24))       # 24 frames at 30 fps
+    dst = tmp_path / "d.mp4"
+    run_ffmpeg(ffmpeg_downscale_cmd(src, dst, 32, fps=15))
+    assert probe_header(dst)["fps_avg"] == pytest.approx(15, rel=1e-3)
+    assert decode_check(dst)["decoded_frames"] == 12               # every second frame kept
 
 
 @needs_ffmpeg
