@@ -4,8 +4,8 @@
 |---|---|
 | Task ID | T07_training |
 | Plan | P1_training (`plan.md`); source: issue **A5** in `docs/issues & improvements/training_pipeline_issues.md` ("5. The data is narrow and weakly augmented") |
-| Branch | `fix/training-data-augmentation` (Q2) |
-| Status | in progress (step 1: Inter4K analysis code written, Colab run pending) |
+| Branch | `main` (changed 2026-12-06 from `fix/training-data-augmentation`, which was never created; Q2) |
+| Status | done (2026-12-06; Colab check skipped → S24) |
 | Depends on | Teacher 16-frame fix (done, D-023), T05_training monitor (done, D-028) |
 | Blocks | A4 crop-as-target = Muaaz's **T06_training** (`T06_training_crop_as_target.md`, D-035; needs higher-resolution video; with Inter4K (Q3) A4 at r=4 becomes possible, see Dataset section) |
 
@@ -41,26 +41,26 @@ _Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-038). Q4–Q10, Q12, Q13 pendin
 | # | Question | Options | Answer |
 |---|---|---|---|
 | 1 | Which A5 sub-items are in this task? | (a) resize, (b) flip + colour jitter, (c) random stride, (d) failure logging, (e) dataset expansion. Recommendation: a–d here; (e) its own task, decided together with A4 | **a–e all in this task** (2026-12-03) |
-| 2 | Task ID and branch name | `T07_training` + `fix/training-data-augmentation` (recommended) / other | **`T07_training`, branch `fix/training-data-augmentation`** (2026-12-03) |
+| 2 | Task ID and branch name | `T07_training` + `fix/training-data-augmentation` (recommended) / other | **`T07_training`, branch `fix/training-data-augmentation`** (2026-12-03) → **changed 2026-12-06: work stays on `main`** (the branch was never created) |
 | 3 | Dataset for the next training run | A) keep UCF-101 top-10; B) full UCF-101 (13,320 videos, 320×240, ~6.5 GB); C) Kinetics subset; D) YouTube-VOS (720p, needed for A4 r=4). Recommendation: decide with A4; for this task keep A and make the loader dataset-agnostic | **Inter4K only** for training (train split). **UCF-101 is not used at all** (no UCF run, no UCF ablation row; revised 2026-12-03, round 2). DAVIS-2017 is used for the experiments. Other options were rejected: YouTube-VOS 2019 (train frames at 6 fps only, so no small strides), Kinetics-400 (~1,400 known corrupt videos), full UCF-101 (320×240, too low-res for A4). Constraints: see Dataset section. (2026-12-03, D-038) |
-| 4 | Resize mode (a) | A) short side → 256, random crop 256×256, then the existing 224 tube crop (two-stage, keeps current shapes); B) short side → 256, keep 341×256 and let `sample_tube_crop` pick x over the full width (more jitter, one crop); C) short side → 224, single 224 crop (no 256 stage) | _pending_ |
-| 5 | Flip (b) | A) horizontal flip p = 0.5, same for all 16 frames; B) no flip | _pending_ |
-| 6 | Colour jitter (b): which ops and strength | A) brightness/contrast/saturation 0.2–0.4, hue 0.05–0.1, same params for all frames (torchvision `ColorJitter` sampled once per clip); B) brightness/contrast only (as `augmentations.py`); C) none. The teacher sees the jittered frames too, so GT stays consistent | _pending_ |
-| 7 | Where augmentation runs | A) CPU, in the dataset (workers), before normalization (recommended, no GPU memory); B) GPU, in the training step | _pending_ |
-| 8 | Temporal stride (c) | A) keep fixed 4 (VideoMAE pretrain stride); B) random from {1, 2, 3, 4} per clip (issue's proposal; includes evaluation's stride 1); C) random from {2..6}; D) other. Note: stride > 4 raises decode cost (C1) and moves the teacher further from its pretrain distribution | _pending_ |
-| 9 | Failure handling (d) | A) count failed / short / frozen clips per epoch, log to the monitor (TensorBoard + console), keep padding; B) A + skip the bad clip (resample another index); C) raise after N failures | _pending_ |
-| 10 | Validation | A) no augmentation, fixed stride 4, as now (recommended; B5 handles the rest); B) other | _pending_ |
+| 4 | Resize mode (a) | A) short side → 256, random crop 256×256, then the existing 224 tube crop (two-stage, keeps current shapes); B) short side → 256, keep 341×256 and let `sample_tube_crop` pick x over the full width (more jitter, one crop); C) short side → 224, single 224 crop (no 256 stage) | **A) short side → 256 (1080p → 455×256, aspect kept), random 256×256 crop, then the existing 224 tube crop** (2026-12-06) |
+| 5 | Flip (b) | A) horizontal flip p = 0.5, same for all 16 frames; B) no flip | **A) horizontal flip p = 0.5, same for every frame of a chunk** (2026-12-06) |
+| 6 | Colour jitter (b): which ops and strength | A) brightness/contrast/saturation 0.2–0.4, hue 0.05–0.1, same params for all frames (torchvision `ColorJitter` sampled once per clip); B) brightness/contrast only (as `augmentations.py`); C) none. The teacher sees the jittered frames too, so GT stays consistent | **C) none** (2026-12-06) |
+| 7 | Where augmentation runs | A) CPU, in the dataset (workers), before normalization (recommended, no GPU memory); B) GPU, in the training step | _Not asked (only crop + flip left, both cheap):_ **A) CPU, in the dataset workers**, chosen by me (2026-12-06) |
+| 8 | Temporal stride (c) | A) keep fixed 4 (VideoMAE pretrain stride); B) random from {1, 2, 3, 4} per clip (issue's proposal; includes evaluation's stride 1); C) random from {2..6}; D) other. Note: stride > 4 raises decode cost (C1) and moves the teacher further from its pretrain distribution | **None of the options. Every video is used whole, as consecutive chunks:** the video is brought to `data_fps` frames per second before the pipeline (default 30 = the converted copy; e.g. 15 keeps every second frame), then cut into consecutive chunks of N frames (N = `TEACHER_T` = 16; a config value). **No stride, no random start.** Leftover frames at the end are **dropped** (150 frames at 30 fps → 9 chunks, 6 dropped). Chunks of all videos are **shuffled** together each epoch (seeded). Training batch size (chunks per step) stays the curriculum `batch_size` (2026-12-06) |
+| 9 | Failure handling (d) | A) count failed / short / frozen clips per epoch, log to the monitor (TensorBoard + console), keep padding; B) A + skip the bad clip (resample another index); C) raise after N failures | **B) count, log to the monitor, skip the bad chunk** (no zero padding) (2026-12-06) |
+| 10 | Validation | A) no augmentation, fixed stride 4, as now (recommended; B5 handles the rest); B) other | **A) val split, no augmentation (center 256 crop, no flip), fixed order, same chunking** (2026-12-06) |
 | 11 | Module vs notebook | A) move the dataset + clip transforms into `anyup/data/training/clip_dataset.py` with CPU pytest tests, notebook imports it (CLAUDE.md "checks live in modules"; also lets a regression test prove "all aug off == old loader"); B) keep it in cell 17 | **A) module**: `UCF101TopNDataset`, `build_loader`, `sample_clip_indices`, clip transforms → `anyup/data/training/clip_dataset.py` with CPU pytest tests; cell 17 imports it. The notebook clones the repo normally; no extra pull / checkout step (2026-12-03, round 2) |
-| 12 | Ablation switches | A) one config flag per augmentation (`aug_flip`, `aug_color`, `random_stride`), so each can be an ablation row; B) one master flag | _pending_ |
-| 14 | Inter4K split (no published lists) | A) seeded 80/10/10 by file name, lists saved; B) sorted-name 80/10/10; C) all clips train | **A) seeded 80/10/10** (2026-12-03) |
+| 12 | Ablation switches | A) one config flag per augmentation (`aug_flip`, `aug_color`, `random_stride`), so each can be an ablation row; B) one master flag | _Not asked:_ one flag `aug_flip` (only flip is new; the random crop already existed), chosen by me (2026-12-06) |
+| 14 | Inter4K split (no published lists) | A) seeded 80/10/10 by file name, lists saved; B) sorted-name 80/10/10; C) all clips train | **A) seeded 80/10/10** (2026-12-03). _Not written yet: removed from the notebook in D-040; `make_split` stays in the module, to be written with the loader._ |
 | 15 | Exp 1 (ADE20K, images) under "all experiments on DAVIS-2017" | A) keep on ADE20K; B) drop | **A) keep Exp 1 on ADE20K**; DAVIS-2017 covers the video experiments (2026-12-03) |
-| 16 | Regression check vs old cell 17 (UCF gone) | A) same check on an Inter4K video; B) drop | **A) old cell-17 code vs new module (new options off) on the same Inter4K video, max \|Δ\| = 0** (2026-12-03) |
+| 16 | Regression check vs old cell 17 (UCF gone) | A) same check on an Inter4K video; B) drop | ~~A) old cell-17 code vs new module~~ → **changed 2026-12-06: dropped; the old loader and its helpers are deleted** ("just delete the old loader we dont need that old design anymore, and no need for comparison"). The new loader is tested for correct frames instead |
 | 17 | Inter4K download + analysis notebook | A) probe module + notebook; B) self-contained notebook | **A) `anyup/data/training/video_probe.py` + CPU tests; notebook calls it** (2026-12-03) |
-| 18 | Downscaled copy | 720p + 1080p / 720p / 1080p | **1080p for now, as a control variable** (`TARGET_SHORT_SIDE = 1080`) (2026-12-03) |
+| 18 | Downscaled copy | 720p + 1080p / 720p / 1080p | **1080p for now, as a control variable** (`TARGET_SHORT_SIDE = 1080`) (2026-12-03); **30 fps** (60 → 30, every second frame; 2026-12-05, D-040) |
 | 19 | Keep the 4K zip on Drive | yes / no | **Yes** (for A4 later) (2026-12-03) |
 | 20 | Conversion run | sample first / full | **Done once, after the configuration is agreed; then always loaded from Drive.** Checkpointed: every 10 finished clips are saved to Drive, and a stopped run resumes after the last saved clip (2026-12-03) |
-| 21 | Encoding settings | CRF 18 veryfast / CRF 23 | **Ignore preprocessing time; choose for training cost (how many clips fit / decode speed in training) and for result quality.** → measured on a sample before the full run (Design, step 1) (2026-12-03) |
-| 13 | Colab check | A) short T4 debug run (≈ 90 steps, as T04/T01) + loader throughput (clips/s) before vs after; B) loader-only check (no training steps) | _pending_ |
+| 21 | Encoding settings | CRF 18 veryfast / CRF 23 | ~~Measured on a sample before the full run~~ → **changed 2026-12-05 (D-040): no trial; CRF 18 (visually lossless), `slow`, default GOP.** GPU option 2026-12-06 (D-041): NVENC `p7`, `-cq 18` when a GPU works, per-clip `encoder` recorded |
+| 13 | Colab check | A) short T4 debug run (≈ 90 steps, as T04/T01) + loader throughput (clips/s) before vs after; B) loader-only check (no training steps) | **Skipped** — "dont need to check this, just add it to the skipped folder as it is done but not checked yet" → **S24** (2026-12-06) |
 
 ## Dataset: Inter4K (Q3)
 
@@ -78,7 +78,7 @@ _Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-038). Q4–Q10, Q12, Q13 pendin
 
 1. **Inter4K loader.** Dataset = config (root, split list, file reader). No hard-coded UCF class lists or 320×240. _(Revised round 2: UCF support dropped.)_
 2. **No online 4K decoding.** Train from a pre-downscaled copy (1080p or 720p, made once with the Inter4K script, stored on Drive). Keep the 4K originals only for A4. Measure loader throughput (clips/s) on the chosen copy. _(Which copy, 1080p or 720p: open.)_
-3. **fps-aware stride.** Current recipe: stride 4 at ~25 fps ≈ 0.16 s per step; at 60 fps that is stride ≈ 10. Define the stride at a reference fps (or in seconds) and convert per video, so the time step stays comparable to the old ~25 fps recipe (and to DAVIS at ~24 fps). The stride set itself is Q8. Clip budget: 5 s × 60 fps = 300 frames; 16 frames at stride 10 span 151 frames, so it fits.
+3. **fps-aware stride.** Current recipe: stride 4 at ~25 fps ≈ 0.16 s per step; at 60 fps that is stride ≈ 10; **the converted copy is 30 fps (D-040): stride ≈ 5, 16 frames span 76 of ~150 frames.** Define the stride at a reference fps (or in seconds) and convert per video, so the time step stays comparable to the old ~25 fps recipe (and to DAVIS at ~24 fps). The stride set itself is Q8. Clip budget: 5 s × 60 fps = 300 frames; 16 frames at stride 10 span 151 frames, so it fits.
 4. **Train split only** (≈ 800 clips). Val/test may be used later for B5 validation. Never train on DAVIS frames.
 5. **Size risk.** ≈ 800 clips < the 1,171 UCF top-10 videos used so far. Watch for overfitting in the T05 monitor.
 6. **Attribution:** no UCF run (round 2), so the effect of the new data and of the new augmentation can't be separated (S23).
@@ -86,7 +86,7 @@ _Round 1 answered 2026-12-03 (Q1, Q2, Q3, Q11; D-038). Q4–Q10, Q12, Q13 pendin
 
 ## Design
 
-_Step 1 (Inter4K download + analysis) below. Loader design (a–d) follows after Q4–Q10, Q12, Q13 and the step-1 numbers._
+_Step 1 (Inter4K data) and step 3 (loader) below._
 
 ### Step 1 — Inter4K download, analysis, one-time conversion
 
@@ -98,26 +98,40 @@ _Step 1 (Inter4K download + analysis) below. Loader design (a–d) follows after
 - `read_clip_time(path, n=16, stride) -> float`: time to decode a training-like clip (16 frames at the fps-aware stride ≈ 10) from a random start, as training will.
 - `ConversionCheckpoint(drive_dir, batch=10)`: a JSON manifest on Drive listing finished clips (+ their probe / decode-check rows). Clips are encoded to local disk, then every 10 are copied to Drive and the manifest is rewritten atomically (temp file + rename). On restart, finished clips are skipped, so a stopped run resumes after the last saved batch (at most 9 clips redone).
 
-**Notebook `experiments/diagnostics/inter4k_prepare.ipynb`** (CPU and disk only, no GPU memory; clones the task branch normally; Cell 2 runs the pytest file, since tests run on Colab):
-1. Mount Drive; config cell: `DRIVE_DIR = /content/drive/MyDrive/anyup3d/inter4k`, `TARGET_SHORT_SIDE = 1080` (control variable), `SPLIT_SEED`, `N_SAMPLE = 20`, encoder candidates, `RUN_FULL = False`.
-2. Download the 4K zip (`https://tinyurl.com/inter4KUHD`) to Drive once (skipped if present; size + SHA-256 printed and stored), unzip to `/content/inter4k_4k`.
-3. Header probe of every 4K clip → `probe_4k.csv` + summary (count, resolutions, fps, frames, durations, codecs, sizes, failures).
-4. Split: `make_split` → `splits/inter4k_{train,val,test}.txt` on Drive (to be committed to the repo once returned).
-5. **Encoding trial on `N_SAMPLE` clips** (seeded, from the train split), per candidate: file size (→ projected total on Drive), quality vs a lossless 1080p reference (PSNR / SSIM by FFmpeg), training-read time (`read_clip_time`, clips/s), decode check. Candidates: (a) CRF 18 `slow`, default GOP; (b) CRF 18 `slow`, GOP 10 (cheaper random access at stride ≈ 10); (c) CRF 14 `slow`, default GOP (quality reference). Result table → `encoding_trial.csv`.
-6. **Full conversion** (only with `RUN_FULL = True`, after we agree on the candidate): all clips, checkpointed every 10 to `DRIVE_DIR/1080p/`, with `decode_check` per output → `clips_1080p.csv`.
-7. Summary JSON (`summary.json`) printed for pasting back: probe stats, split sizes, trial table, failures / frozen clips, Drive sizes, conversion time.
+**Notebook `experiments/diagnostics/inter4k_prepare.ipynb`** (as built, after D-040 / D-041; the first design with probe, split, encoding trial and summary was dropped in D-040):
+1. Repo + Drive + deps (existing clone switched to `REPO_BRANCH`).
+2. Config: `DRIVE_DIR = /content/drive/MyDrive/anyup3d/inter4k`, `TARGET_SHORT_SIDE = 1080`, `TARGET_FPS = 30`, `CRF = 18`, `PRESET = "slow"`, `SAVE_EVERY = 10`, `USE_GPU = "auto"`, `N_WORKERS`; output `1080p_30fps/`.
+3. Download the 4K zip once to Drive (gdown, `MANUAL_ZIP` fallback), SHA-256 stored, unzip locally.
+4. Convert every clip (GPU mode picked on a test clip, else CPU; `N_WORKERS` parallel jobs; GPU → CPU retry per clip; failed clips retried each run), saved to Drive every 10 clips (`manifest.json`, resumable).
+5. Load check: every converted clip opened from Drive and fully decoded; size, fps, frames → `load_check.csv`.
 
 **Drive space (estimate, unmeasured):** 4K zip ≈ 15 GB (README) + 1080p copy (unknown until step 5; projected there).
 
+### Step 3 — Inter4K chunk loader (as built, D-042, D-043)
+
+**Module `anyup/data/training/clip_dataset.py`** (CPU tests `tests/test_clip_dataset.py`):
+- `fps_indices(src_frames, src_fps, data_fps)`: source frames kept at `data_fps` (30 → 15: every 2nd).
+- `chunk_starts(n, chunk)`: consecutive chunk starts, leftover dropped (150, 16 → 9 chunks).
+- `InterChunkDataset`: one item per chunk; decodes the video up to the chunk's last frame (PyAV), short side → `source_size` (bilinear + antialias), `source_size`² crop (train random / val center), flip p = 0.5 (train, `flip`), ImageNet-normalized → `(16, 3, 256, 256)`; same crop and flip for every frame. A bad chunk returns `video=None` + error; unreadable videos are skipped at build time (`skipped_videos`).
+- `collate_chunks`: drops bad chunks, returns `n_bad` + `bad` list; `video=None` if all are bad.
+- `inter4k_split(root, seed)`: seeded 80/10/10 of the file names (`make_split`).
+- `build_chunk_loader(...)`: train shuffled (`seed + epoch`), `drop_last`; val fixed order; module-level worker seeding (works with fork / spawn / forkserver).
+
+**`Train_3D_full.ipynb`:**
+- Cell 3: `frame_stride` removed; new `dataset_drive`, `data_fps = 30`, `aug_flip = True`, `split_seed = 0`; `dataset_root = /content/inter4k_1080p_30fps`.
+- Cell 9: old UCF loader deleted. Copies the 1080p clips from Drive to local disk once per session (count checked against `manifest.json`), writes the split to `<log_dir>/inter4k_split.json`, `build_loader(t, batch_size, epoch, split)` (same signature; `"val"` replaces `"test"`), `note_bad`, quick test.
+- Cell 13: batch fetch loops past all-bad batches; validation skips bad chunks and uses the val split; TensorBoard `data/bad_chunks_train` / `data/bad_chunks_val`.
+- Deleted from `anyup/data/training/teacher.py`: `sample_clip_indices`, `assemble_clip` (+ their tests in `test_teacher_16frame.py`).
+
 ## Steps
 
-1. Step 1 module + CPU tests + analysis notebook (Design); you run steps 1–5 on Colab and paste the summary.
-2. Agree on the encoding candidate → full conversion (`RUN_FULL = True`), summary pasted back; S22 checked.
-3. Loader (a–d) — after Q4–Q10, Q12, Q13.
+1. ~~Step 1 module + CPU tests + analysis notebook~~ → simplified notebook (D-040, D-041). **Done 2026-12-06.**
+2. ~~Agree on the encoding candidate → full conversion~~ → full conversion to 1080p 30 fps + load check from Drive. **Done 2026-12-06** (Monzir: works fully). S22 only partly checked (no 4K probe any more).
+3. Loader (Q4–Q10, Q12; D-042, D-043). **Done 2026-12-06** (local tests; Colab check skipped → S24).
 
 ## Tests / Regression Checks
 
-_To be filled after Q&A. Planned at least:_
+_As run (2026-12-06, local CPU, Python 3.14 + torch 2.15 CPU): `test_clip_dataset.py` 11, `test_video_probe.py` 19, `test_teacher_16frame.py` 12, `test_train_monitor.py` 18 → 60 passed. The planned list below was partly replaced: the Q16 comparison is dropped, the stride test became chunk tests, colour jitter is gone._
 - Step 1 (`tests/test_video_probe.py`, CPU, tiny synthetic videos made with PyAV): header probe fields; `decode_check` counts frames and flags a frozen clip and a truncated file; `make_split` is deterministic, disjoint, covers all names, 80/10/10 sizes; FFmpeg command has the right scale / codec flags and a test encode gives the expected size; checkpoint resumes after the last saved batch and never lists a clip that was not copied.
 - With all new options off, the new loader returns the same indices and pixel values as the old cell 17 for a fixed seed (max |Δ| = 0), **on the same Inter4K video** (Q16).
 - Flip / jitter applied identically across frames (frame-to-frame difference unchanged by the augmentation, up to the transform).
@@ -126,7 +140,9 @@ _To be filled after Q&A. Planned at least:_
 
 ## Done When
 
-_To be filled after Q&A._
+- Inter4K converted (1000 clips, 1080p, 30 fps) on Drive and loading: **yes** (step 1).
+- New loader module + tests pass; old loader removed; training notebook uses it: **yes** (local).
+- Colab training check: **skipped → S24**.
 
 ## Implementation Log
 
@@ -147,3 +163,8 @@ _Updated live during implementation._
 - 2026-12-05 — **Notebook simplified (Monzir, D-040):** `inter4k_prepare.ipynb` now = repo/deps → config → download (unchanged) → convert all clips to 1080p 30 fps, CRF 18 `slow` → load check of every clip from Drive (`load_check.csv`). Removed: tests cell, 4K probe, split, encoding trial, summary cell. Output folder `MyDrive/anyup3d/inter4k/1080p_30fps/`. `ffmpeg_downscale_cmd(..., fps=)` added + 2 tests; local pytest 19 passed; local run of Cells 4–5 on 3 synthetic 60 fps clips: 120 → 60 frames, 30 fps, resume skips done clips. Colab run pending. Split (Q14) not written by the notebook any more.
 - 2026-12-05 — Colab run: all 1000 clips failed with `TypeError: ... unexpected keyword argument 'fps'`. Cause: the `fps=` change was never pushed (branch `fix/training-data-augmentation` does not exist on GitHub; only `main` at `70edb9d`), so Colab ran old code. The 1000 failures were written to `1080p_30fps/manifest.json`, so a rerun would have skipped them. Fix in Cell 4: (1) stop before converting if `ffmpeg_downscale_cmd` has no `fps` option (clear message); (2) failed clips are retried on every run (`ck.failed` cleared). Tested locally: the guard fires on old code; a manifest with 3 failures → all 3 converted, `failed` empty after.
 - 2026-12-06 — **GPU option + parallel jobs (Monzir, D-041).** Cell 2: `USE_GPU = "auto"`, `N_WORKERS = None`. Cell 4: GPU mode picked on a real test clip (`full_lanczos` → `full` → `encode` → CPU), `ThreadPoolExecutor` with `N_WORKERS` ffmpeg jobs, per-clip GPU → CPU retry, `encoder` + `gpu_error` per clip in the manifest, GPU memory printed every batch. Module: `GPU_MODES`, `ffmpeg_downscale_cmd(gpu=)`; pytest 19 passed (GPU command flags unit-tested only). Local run on 5 synthetic 60 fps clips: no GPU → CPU, 6 jobs, 5/5 ok (60 frames, 30 fps); fake `nvidia-smi` → all 3 GPU modes fail cleanly → CPU, 5/5 ok. **Untested:** the real GPU path (no NVIDIA GPU here) and the per-clip GPU → CPU retry; first Colab T4 run checks them.
+- 2026-12-06 — **Step 1 done.** Monzir reports the conversion and the load check from Drive work fully. Numbers (clip count, GPU mode used, total GB, `load_check.csv` summary) not pasted; they are on Drive in `inter4k/1080p_30fps/` (`manifest.json`, `load_check.csv`). Task file Design / Steps / Q14 / Q18 / Q21 / constraint 3 updated in place to what was really built. Task stays in progress: loader a–d next.
+- 2026-12-06 — **Colab T4 results (step 1).** Conversion: GPU mode `full_lanczos` chosen (test clip 10.4 s, 8.1 MB), 3 parallel jobs, 2 CPU cores; 260 clips were already on Drive from an earlier CPU run (libx264 CRF 18), 740 converted on the GPU (NVENC `-cq 18`) in 15.6 min (≈ 1.3 s per clip); 0 failed, 0 GPU → CPU fallbacks; **1000 clips, 9.7 GB** on Drive. GPU memory used 453–1589 MB of 15,360 (estimate was 1–1.5 GB for 3 jobs). Load check from Drive: **1000/1000 ok, 150 frames each, 30.0 fps, 1920×1080**, 2960 s total (≈ 3.0 s per clip for a full 150-frame PyAV decode on 2 CPU cores, first 100 slower: 3.9 s). S22 partly checked. **For the loader:** a full decode from Drive at ≈ 3 s per clip is far too slow for training as is → loader throughput (Q13) must be measured; candidates: copy the 9.7 GB to local disk first, decode only the needed span, more workers.
+- 2026-12-06 — **Loader Q&A answered** (Q4–Q10, Q12, Q13, D-042). Big change in Q8: no stride sampling; every video is cut into consecutive 16-frame chunks at `data_fps` (default 30), leftover dropped, chunks shuffled across videos. Colour jitter dropped (Q6). New: training copies the 1080p folder (9.7 GB) from Drive to local disk first (loading speed answer). Q13 Colab check skipped → **S24**. Branch → `main` (notebook `REPO_BRANCH = "main"`). Open: Q16 regression check (see Design).
+- 2026-12-06 — **Step 3 (loader) done (D-043).** Q16 dropped (Monzir: delete the old loader, no comparison). New `anyup/data/training/clip_dataset.py` + `tests/test_clip_dataset.py` (11 tests: fps indices, leftover dropped, chunk k = frames 16k…16k+15 exactly vs a direct resize, 15 fps halves frames, same crop + flip on all 16 frames and both flips occur, `aug_flip` off, bad chunk reported not padded, unreadable video skipped, split deterministic + disjoint, seeded shuffle, 2-worker determinism). Found and fixed locally: the worker-seed function was nested and could not be pickled under forkserver (Python 3.14 default) → moved to module level. `Train_3D_full.ipynb` cells 3, 9, 13 changed (see Design step 3). Old `sample_clip_indices` / `assemble_clip` and their 5 tests deleted. Local run of cells 3 + 9 + the cell-13 fetch on 10 synthetic 320×180 30 fps clips: 10 copied, re-run copies 0; split 8/1/1 saved; batch (2, 16, 3, 256, 256); 40 steps fetch 80 chunks and wrap one epoch; val = 9 chunks in order. pytest 60 passed (4 files). **Not checked:** a real Colab training step and loader speed (S24). **Note:** validation now runs every val chunk (≈ 100 videos × 9 = 900 chunks vs 459 UCF clips before), so one validation takes about 2× as long (est. ≈ 13 min instead of 6.4, plus slower 1080p decode).
+

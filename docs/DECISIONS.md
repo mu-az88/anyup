@@ -470,3 +470,19 @@ Entry format:
 - **Decision:** Monzir: use the GPU when available and run conversions in parallel. `ffmpeg_downscale_cmd(gpu=...)`: `full_lanczos` / `full` (NVDEC + `scale_cuda` + NVENC) or `encode` (CPU decode + Lanczos, NVENC encode); NVENC `p7`, `-cq` = CRF (18). Cell 4 tries the GPU modes in that order on a real clip and uses the first that gives 1080p 30 fps, else the CPU; a clip that fails on the GPU is retried on the CPU. `N_WORKERS` parallel ffmpeg jobs (default 3 on GPU, cores // 2 ≥ 2 on CPU); Drive saves stay in the main thread. Each clip records its `encoder` in the manifest; GPU and CPU clips may share the output folder (same size, fps, codec; manifest config unchanged, so the folder from D-040 resumes).
 - **Where:** `anyup/data/training/video_probe.py`, `tests/test_video_probe.py`, `experiments/diagnostics/inter4k_prepare.ipynb` (Cells 2, 4).
 - **Affects:** D-040 (encoder no longer always libx264 CRF 18 `slow`; NVENC files at the same quality number are bigger, estimated 1.3–2×, unmeasured). GPU memory estimate ~0.3–0.5 GB per job (unmeasured; Cell 4 prints `nvidia-smi` usage every batch).
+
+## D-042 — T07_training loader: whole videos as consecutive chunks; flip only; work on main
+
+- **Date:** 2026-12-06
+- **Branch:** `main` (T07_training moved to `main`; `fix/training-data-augmentation` was never created)
+- **Decision:** Monzir: the Inter4K loader brings each video to `data_fps` (default 30), cuts it into consecutive chunks of 16 frames (`TEACHER_T`), drops the leftover, and shuffles all chunks across videos each epoch (seeded). Frames: short side → 256 (aspect kept), random 256×256 crop, horizontal flip p = 0.5 per chunk; no colour jitter. Bad chunks are counted, logged and skipped (no zero padding). Validation: val split, center crop, no flip, fixed order. Training copies the 1080p folder from Drive to local disk first. Colab check skipped (S24).
+- **Where:** T07_training task file (Q4–Q10, Q12, Q13); loader module to come (`anyup/data/training/clip_dataset.py`, Q11); `inter4k_prepare.ipynb` `REPO_BRANCH = "main"`.
+- **Affects:** D-038 (no random stride: the A5 "random temporal stride" item (c) is replaced by fixed consecutive chunks at a chosen fps; `cfg.frame_stride` and `sample_clip_indices` are no longer used by training); teacher 16-frame fix (D-004–D-006: the teacher still gets 16 frames, now consecutive at 30 fps instead of stride 4 at 25 fps, i.e. 0.53 s instead of 2.4 s of video per clip); T01_training temporal loss (less motion per chunk); A5 colour jitter dropped.
+
+## D-043 — Old UCF loader deleted; Inter4K chunk loader in the training notebook
+
+- **Date:** 2026-12-06
+- **Branch:** `main`
+- **Decision:** Monzir: "just delete the old loader we dont need that old design anymore, and no need for comparison". `UCF101TopNDataset` / old `build_loader` (Train_3D_full cell 9), `cfg.frame_stride`, and `teacher.sample_clip_indices` / `teacher.assemble_clip` (+ tests) are deleted. Cell 9 now copies the Inter4K 1080p copy to local disk and builds the D-042 chunk loader (`anyup/data/training/clip_dataset.py`); validation uses the Inter4K val split. Q16 regression check dropped.
+- **Where:** `anyup/data/training/clip_dataset.py` (new), `tests/test_clip_dataset.py` (new), `anyup/data/training/teacher.py`, `tests/test_teacher_16frame.py`, `Train_3D_full.ipynb` (cells 3, 9, 13).
+- **Affects:** teacher 16-frame fix (D-004–D-006): its clip sampler is gone, the 16-frame teacher input stays. `train_3d_full.py` (D-012, read-only export) still shows the old loader; not edited, by D-012. Validation loss is not comparable with earlier runs (other data, ~2× the clips). S24 (no Colab check).

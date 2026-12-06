@@ -19,13 +19,6 @@ def extract_teacher_features(encoder, video, device=None):
     return out.reshape(B, T // c.tubelet_size, g, g, c.hidden_size).permute(0, 4, 1, 2, 3).contiguous()
 
 
-def sample_clip_indices(total, n_frames, stride, rng=random):
-    """n_frames indices at `stride`; falls back to the largest stride that fits, then clamps (pads) at the end."""
-    s = max(1, min(stride, (total - 1) // (n_frames - 1)))  # stride 4 → span 61 frames; short clips shrink s
-    start = rng.randint(0, max(0, total - ((n_frames - 1) * s + 1)))
-    return [min(start + i * s, total - 1) for i in range(n_frames)]
-
-
 def sample_student_window(t_student, teacher_t, tubelet, rng=random):
     """Random tubelet-aligned window. Returns (f0, tok0, n_tok)."""
     if t_student % tubelet or not tubelet <= t_student <= teacher_t:
@@ -38,10 +31,3 @@ def sample_student_window(t_student, teacher_t, tubelet, rng=random):
 def take_window(frames, feats, f0, tok0, n_tok, tubelet):
     """frames (B, 16, ...) and feats (B, D, 8, h, w) -> matching window of each."""
     return frames[:, f0:f0 + n_tok * tubelet], feats[:, :, tok0:tok0 + n_tok].contiguous()
-
-
-def assemble_clip(got, idxs):
-    """got {frame index: frame} as decoded -> len(idxs) frames in idxs order; [] if nothing decoded.
-    Indices never decoded (video shorter than its header says) repeat the last decoded frame."""
-    frames = [got[i] for i in idxs if i in got]            # never got[i] directly: a KeyError → all-zero clip
-    return frames + [frames[-1]] * (len(idxs) - len(frames)) if frames else []
