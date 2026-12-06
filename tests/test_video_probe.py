@@ -13,7 +13,7 @@ import pytest
 
 av = pytest.importorskip("av")
 
-from anyup.data.training.video_probe import (ConversionCheckpoint, decode_check, ffmpeg_downscale_cmd,
+from anyup.data.training.video_probe import (GPU_MODES, ConversionCheckpoint, decode_check, ffmpeg_downscale_cmd,
                                              ffmpeg_quality, list_videos, make_split, probe_header,
                                              read_clip, read_clip_time, run_ffmpeg, safe_extract_zip,
                                              summarize_probe)
@@ -174,6 +174,16 @@ def test_ffmpeg_cmd_flags():
     assert "fps=" not in c[c.index("-vf") + 1]                     # fps kept by default
     c30 = ffmpeg_downscale_cmd("in.mp4", "out.mp4", 1080, fps=30)
     assert c30[c30.index("-vf") + 1].startswith("fps=30,")
+    for gpu in GPU_MODES:
+        g = ffmpeg_downscale_cmd("in.mp4", "out.mp4", 1080, crf=18, fps=30, gpu=gpu)
+        vf = g[g.index("-vf") + 1]
+        assert "h264_nvenc" in g and g[g.index("-cq") + 1] == "18" and "libx264" not in g and vf.startswith("fps=30,")
+        assert ("scale_cuda" in vf and "-hwaccel" in g) == gpu.startswith("full")
+        assert ("interp_algo=lanczos" in vf) == (gpu == "full_lanczos")
+    with pytest.raises(ValueError):
+        ffmpeg_downscale_cmd("in.mp4", "out.mp4", 1080, gpu="cuda")
+    with pytest.raises(ValueError):
+        ffmpeg_downscale_cmd("in.mp4", "out.mp4", 1080, lossless=True, gpu="encode")
 
 
 @needs_ffmpeg

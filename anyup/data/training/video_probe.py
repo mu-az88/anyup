@@ -182,23 +182,48 @@ def list_videos(root) -> list:
 
 # ── FFmpeg conversion ───────────────────────────────────────────────────────
 
-def ffmpeg_downscale_cmd(src, dst, short_side, crf=18, preset="slow", gop=None, lossless=False, fps=None) -> list:
-    """FFmpeg command: short side → `short_side` (aspect kept, even other side, Lanczos), audio dropped,
-    H.264 yuv420p .mp4 with the index at the front (faststart).
+GPU_MODES = ("full_lanczos", "full", "encode")   # tried in this order by the notebook; None = CPU (libx264)
+
+
+def ffmpeg_downscale_cmd(src, dst, short_side, crf=18, preset="slow", gop=None, lossless=False, fps=None,
+                         gpu=None) -> list:
+    """FFmpeg command: short side → `short_side` (aspect kept, even other side), audio dropped,
+    H.264 4:2:0 .mp4 with the index at the front (faststart).
     fps=None keeps the frame rate; fps=30 converts to 30 fps (60 → 30 keeps every second frame, no blending).
-    lossless=True → H.264 qp 0 (reference for PSNR / SSIM); crf / preset / gop are then ignored."""
+    gpu (NVIDIA, needs an ffmpeg with CUDA / NVENC):
+      None           CPU: decode, Lanczos resize, libx264 (crf, preset).
+      "encode"       CPU decode + Lanczos resize, GPU encode (h264_nvenc, constant quality `crf`).
+      "full"         GPU decode + GPU resize (scale_cuda, default interpolation) + GPU encode.
+      "full_lanczos" as "full", scale_cuda with Lanczos (needs ffmpeg ≥ 5.0).
+    lossless=True → H.264 qp 0 on the CPU (reference for PSNR / SSIM); crf / preset / gop are then ignored."""
+    if gpu not in (None, *GPU_MODES):
+        raise ValueError(f"gpu must be None or one of {GPU_MODES}, not {gpu!r}")
+    if lossless and gpu:
+        raise ValueError("lossless reference is CPU only (gpu=None)")
     s = int(short_side)                                            # 1080 in the notebook (TARGET_SHORT_SIDE)
-    vf = f"scale=w='if(gt(iw,ih),-2,{s})':h='if(gt(iw,ih),{s},-2)':flags=lanczos"
+    wh = f"w='if(gt(iw,ih),-2,{s})':h='if(gt(iw,ih),{s},-2)'"
+    if gpu in ("full", "full_lanczos"):
+        vf = f"scale_cuda={wh}" + (":interp_algo=lanczos" if gpu == "full_lanczos" else "")
+        pre = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]   # frames stay on the GPU
+    else:
+        vf, pre = f"scale={wh}:flags=lanczos", []
     if fps is not None:
         vf = f"fps={fps}," + vf                                    # drop frames before scaling (cheaper)
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
-           "-vf", vf, "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p"]
-    if lossless:
-        cmd += ["-preset", "ultrafast", "-qp", "0"]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *pre, "-i", str(src),
+           "-vf", vf, "-an"]
+    if gpu:
+        cmd += ["-c:v", "h264_nvenc", "-profile:v", "high", "-preset", "p7", "-tune", "hq",
+                "-rc", "vbr", "-cq", str(crf), "-b:v", "0"]        # p7 = NVENC's best-quality preset
+        if gpu == "encode":
+            cmd += ["-pix_fmt", "yuv420p"]
     else:
-        cmd += ["-preset", preset, "-crf", str(crf)]
-        if gop is not None:
-            cmd += ["-g", str(int(gop))]                           # max frames between keyframes (cheaper seeks)
+        cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+        if lossless:
+            cmd += ["-preset", "ultrafast", "-qp", "0"]
+        else:
+            cmd += ["-preset", preset, "-crf", str(crf)]
+    if gop is not None and not lossless:
+        cmd += ["-g", str(int(gop))]                               # max frames between keyframes (cheaper seeks)
     return cmd + ["-movflags", "+faststart", str(dst)]
 
 

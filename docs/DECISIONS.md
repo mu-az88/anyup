@@ -462,3 +462,11 @@ Entry format:
 - **Decision:** Monzir: the Inter4K notebook only downloads, converts every clip to 1080p **30 fps** (CRF 18, `slow`, default GOP), saves to Drive in resumable batches of 10, and checks that every converted clip loads from Drive. The 4K probe, the seeded split and the encoding trial are removed from the notebook (module functions and tests stay). `ffmpeg_downscale_cmd` gains `fps=` (60 → 30 keeps every second frame).
 - **Where:** `experiments/diagnostics/inter4k_prepare.ipynb` (6 cells), `anyup/data/training/video_probe.py`, `tests/test_video_probe.py`.
 - **Affects:** D-039 (no encoding trial; the encoder is fixed without measurement; no split file written yet: Q14's split must be made elsewhere before training). Q8 stride: the data is now 30 fps, so a stride defined at ~25 fps converts with 30 fps.
+
+## D-041 — Inter4K conversion: optional NVIDIA GPU encode + parallel jobs
+
+- **Date:** 2026-12-06
+- **Branch:** `fix/training-data-augmentation` (edited on local `main`, uncommitted)
+- **Decision:** Monzir: use the GPU when available and run conversions in parallel. `ffmpeg_downscale_cmd(gpu=...)`: `full_lanczos` / `full` (NVDEC + `scale_cuda` + NVENC) or `encode` (CPU decode + Lanczos, NVENC encode); NVENC `p7`, `-cq` = CRF (18). Cell 4 tries the GPU modes in that order on a real clip and uses the first that gives 1080p 30 fps, else the CPU; a clip that fails on the GPU is retried on the CPU. `N_WORKERS` parallel ffmpeg jobs (default 3 on GPU, cores // 2 ≥ 2 on CPU); Drive saves stay in the main thread. Each clip records its `encoder` in the manifest; GPU and CPU clips may share the output folder (same size, fps, codec; manifest config unchanged, so the folder from D-040 resumes).
+- **Where:** `anyup/data/training/video_probe.py`, `tests/test_video_probe.py`, `experiments/diagnostics/inter4k_prepare.ipynb` (Cells 2, 4).
+- **Affects:** D-040 (encoder no longer always libx264 CRF 18 `slow`; NVENC files at the same quality number are bigger, estimated 1.3–2×, unmeasured). GPU memory estimate ~0.3–0.5 GB per job (unmeasured; Cell 4 prints `nvidia-smi` usage every batch).
