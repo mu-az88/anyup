@@ -16,7 +16,8 @@
 
 ## Direction (Monzir, 2026-12-12)
 
-- Raise the **target grid** first, with the input always half of it (2×); the guide only has to be bigger than the target and can shrink to fit memory.
+- **Training pipeline: crop-as-target (AnyUp 2D scheme, D-045).** Input = teacher features of the whole view shrunk to the teacher size (real, sharp); targets = teacher features of full-detail crops of the view; output (g·r)². This replaces the synthetic blur-2× scheme. (An earlier same-day direction, "target grid N with the teacher at 16·N px, input N/2", was dropped.)
+- Raise the output grid (zoom r) first; the guide only has to fit memory.
 - Raise the batch where the frames allow it.
 - Use both Kaggle T4s.
 - Low → high resolution training on free GPUs first, high resolution on an A100 later.
@@ -27,10 +28,16 @@
 - Attention rewrite: per-head `scaled_dot_product_attention` instead of `nn.MultiheadAttention` with returned weights. Not to be written without explaining it to Monzir first.
 - Training at 4× (and 8–16×) ratios: belongs to the training change (crop-as-target, T06_training).
 
+## Follow-ups (not started)
+
+- Multi-backbone training (AnyUp 2D trains with 5 backbones; we use VideoMAE only, and T12 found that backbone generalization is the main weakness). Monzir 2026-12-12: later, as a separate task.
+- Photometric data augmentation as in AnyUp 2D (we use flips only). Later, as a separate task.
+- The T06_training implementation in `Train_3D_full.ipynb`, with the settings agreed from T14.
+
 ## Task Index
 
 Status: `todo` → `Q&A` → `in progress` → `done` (or `blocked`).
 
 | ID | Task | Phase | Status | File |
 |---|---|---|---|---|
-| T14 | Training-step memory/time diagnosis on Kaggle 2 × T4: max target grid / guide / batch per memory method (normal, checkpointing, CPU / GPU-1 offload, teacher on GPU 1, DDP) | — | in progress (notebook ready; waiting for the Kaggle run) | `T14_training_step_memory_diagnosis.md` |
+| T14 | Crop-as-target pipeline (AnyUp 2D scheme) agreed + its training-step memory/time diagnosis on Kaggle 2 × T4: max r / guide / T / batch / K per self-consistency variant and memory method (normal, checkpointing, CPU / GPU-1 offload, teacher on GPU 1, DDP) | — | in progress (notebook ready; waiting for the Kaggle run) | `T14_training_step_memory_diagnosis.md` |

@@ -1,4 +1,4 @@
-# T14 — Training-Step Memory and Time Diagnosis (Kaggle 2 × T4)
+# T14 — Training-Step Memory and Time Diagnosis: Crop-as-Target Pipeline (Kaggle 2 × T4)
 
 | Field | Value |
 |---|---|
@@ -6,100 +6,178 @@
 | Plan | P2 Optimization (`plan.md`) |
 | Branch | `optimization` |
 | Status | in progress |
-| Depends on | T04_training (shared image encoding, its T4 numbers are the reference) |
-| Blocks | the choice of target grid / guide / T / batch / memory method for the next training run |
+| Depends on | T04_training (shared image encoding); T06_training's design (crop-as-target), now Monzir's |
+| Blocks | the choice of r / guide / T / batch / K / self-consistency variant / memory method for the next training run |
 
 ## Goal
 
-Measure, on random video, the largest target grid, guide, frames and batch the real AnyUp3D training step fits on a T4 (Kaggle has two), for each memory method, with time per step and per-phase memory. Monzir runs the notebook and sends the results; the maximum settings are chosen from them.
+Agree on the right training pipeline, the AnyUp 2D crop-as-target scheme. Then measure on random video the largest zoom r, guide, frames and batch its training step fits on a T4 (Kaggle has two), for each memory method, with time per step and per-phase memory. Monzir runs the notebook and sends the results. The training settings are then agreed from them.
 
 ## Scope
 
 - In scope:
-  - `anyup/data/training/step_profiler.py`: the training step of `Train_3D_full.ipynb` cell 25 at full λ, phase timing / memory, the memory methods, the OOM-safe sweep, summary tables.
+  - `anyup/data/training/step_profiler.py`:
+    - the crop-as-target training step;
+    - phase timing and memory;
+    - the memory methods;
+    - the OOM-safe sweep and the K sweep;
+    - the summary tables;
+    - crop geometry helpers (`sample_offsets`, `cut_crops`, `slice_pred`) that the training code can reuse.
   - `tests/test_step_profiler.py` (CPU, tiny random VideoMAE).
   - `training/diagnostics/T14_step_memory_diag.ipynb` (Kaggle + Colab) and `training/diagnostics/ddp_step.py` (DDP, `torchrun`).
 - Out of scope:
-  - Changes to `anyup/model.py` or the training notebook: the methods live only in the profiler.
+  - The training notebook itself: T06's implementation comes after the numbers are agreed.
   - Data loading (the video is generated on the GPU), validation, checkpoint saving.
-  - Precision changes and the attention rewrite (deferred, see `plan.md`).
+  - Multi-backbone training and photometric data augmentation (Q7: later tasks).
+  - Precision changes and the attention rewrite (deferred, `plan.md`).
 
 ## Q&A (decisions agreed before implementation)
 
+**Round 2: the pipeline (Monzir, 2026-12-12, MCQ).** Replaces round 1's geometry (teacher at 16·N px, input = N/2), which was built on a misunderstanding of the training scheme. Round 1 is kept below for the record.
+
 | # | Question | Answer |
 |---|---|---|
-| A | Geometry | Monzir: get the maximum target grid N; input always N/2; the guide only has to fit memory and stay bigger than the target. Teacher at 16·N px (VideoMAE position table resized, as T12). |
-| A1 | Guide sizes | G = k·N, k ∈ {1, 2, 4, 8} (k = 1 as the floor). |
-| B/C | Upsampling ratio, evaluation | Real-world cases are 4× and 14–16×. The diagnostic sweeps 2× (worst case for memory: what fits at 2× fits at 4×). 4× training belongs to the training change (T06_training). |
-| D | Owner | Monzir. At close-out, Muaaz's T06_training becomes "review what Monzir did". |
-| 1 | Plan / ID | `docs/plan/P2_optimization/`, T14. |
-| 2 | Folder | `training/diagnostics/` (new); measurement code in `anyup/data/training/step_profiler.py` + tests. |
-| 3 | Branch | `optimization`. |
-| 4 | Platform | Kaggle and Colab, detected; GPU-1 methods are skipped with one GPU. |
-| 5 | Teacher | Real VideoMAE-B (`MCG-NJU/videomae-base`, SDPA attention when available), random video. |
-| 7 | Precision | bf16 autocast, as training. |
-| 8 | Frames / batch | T ∈ {2, 4, 8, 16}; batch sweep {2, 4, 8, 16} at G = 2·N (Monzir: "increase the batch depending on the number of frames"). |
-| 9 | Methods | normal, ckpt, teacher_gpu1, ckpt_teacher_gpu1, cpu_offload, gpu1_offload. |
-| 10 | DDP | Yes: `torchrun` script, best single-GPU normal/ckpt config per N, up to 4 runs. |
-| 11 | Steps | 2 warm-up + 5 timed, median. |
-| 12 | CUDA OOM | Caught and recorded; larger guide / batch / T / N are pruned after a failure. |
-| 13 | CPU RAM | `cpu_offload` stops itself at 20 GiB offloaded (Kaggle; Colab 6) or when free RAM would drop below 4 GiB. |
-| 14 | Results | `sweep_results.csv` (one row per config, written as it goes, resumable), `ddp_results.csv`, `summary.json`, summary tables, zip. |
+| Q1 | How a training example is built | **AnyUp 2D scheme.** A big view of `tp·r` px. Input = teacher on the view shrunk to `tp` (real, sharp g×g features, g = tp/16). Targets = K crops of `tp` px cut from the view at full detail → teacher → g×g each. Compared with the output window at the crop's place. Output (g·r)². One output cell = 16 view px. |
+| Q2 | Zoom factors to test | r ∈ {2, 3, 4} (output 28² / 42² / 56² at tp 224). |
+| Q3 | Guide size to test | **224 and 448** px. |
+| Q4 | Crops K to test | K ∈ {1, 2, 4}. The memory sweep runs at K = 4 (worst case); K = 1 and 2 are timed in a K sweep. |
+| Q5 | Self-consistency | **Test both:** `feat` (ours: noisy view → teacher → other features, shared encoding) and `guide` (AnyUp 2D: colour-changed guide, same features, second guide pass). Both compare with `pred.detach()` at the training output grid. 2D compares at 224², but its target pass has the same inputs as `pred`. |
+| Q6 | Teacher size | **224 and 448.** Data limit found on reading the answers: Inter4K is 1080p, so teacher 448 is tested at r = 2 only (an 896 px view; r = 3 would need 1344 px). |
+| Q7 | Multi-backbone training, photometric data augmentation | Later, as separate tasks. |
+| Q8 | Records | T14 holds the memory test. T06_training gets Monzir's answers written in (old → new) and becomes "review what Monzir did". |
 
-Answers 1–14 are the recommended defaults. Monzir did not answer them one by one; his reply was "do this and then generate the notebook right away" (2026-12-12). The same reply skipped the step of approving this task file before implementation.
+**Round 3: AnyUp 2D first (Monzir, 2026-12-12).** "We should treat their work as the best possible results, and then try to downgrade things only if we couldn't make it to them."
+
+| # | Question | Answer |
+|---|---|---|
+| R3.1 | What "exact AnyUp 2D" means | **Resolutions and comparison sizes only:** view 448, input 224 → 14×14, 4 crops of 224 → 14×14 GT, output 28×28, guide 224, self-consistency compared at 224×224 (with a separate no-grad target pass, as `train.py`), batch 4. Our augmentation, bf16, GradScaler, grad clip, weight decay and AdamW stay. Patch size: AnyUp 2D's patch-16 backbones (CLIP, SigLIP, ViT-B) give exactly these sizes, so nothing changes for VideoMAE. |
+| R3.2 | Downgrade order when it doesn't fit | Memory methods first (no training change). Then **batch** 4 → 2 → 1 (batch = clips per step; mainly speed), then **K** 4 → 2 → 1, then **resolution**. Resolution, my reading of "resolution": the self-consistency size 224² → 112² → 56² → 28², then guide 224 → 112. To confirm with the results. |
+| R3.3 | Settings beyond AnyUp 2D | Tested **after** the exact ones: r = 3, r = 4, guide 448, teacher 448, each on top of the configuration that fit. |
+| R3.4 | Image augmentation | Not matched to AnyUp 2D. The test keeps a cheap GPU stand-in (brightness / contrast / noise) for the `guide` variant. |
+
+**Kept from round 1 (defaults, 2026-12-12):**
+- Plan P2_optimization / T14.
+- Folder `training/diagnostics/` + module + tests.
+- Branch `optimization`.
+- Kaggle and Colab both.
+- Real VideoMAE-B (SDPA attention).
+- bf16 autocast.
+- T ∈ {2, 4, 8, 16}; batch sweep {2, 4, 8, 16} at guide 224.
+- Methods normal, ckpt, teacher_gpu1, ckpt_teacher_gpu1, cpu_offload, gpu1_offload.
+- DDP via `torchrun`.
+- 2 warm-up + 5 timed steps.
+- OOM caught, larger settings pruned.
+- CPU-offload RAM budget 20 GiB (Kaggle) / 6 GiB (Colab), 4 GiB reserve.
+- CSV + JSON results, resumable.
+
+These were my recommended defaults. Monzir's reply was "do this and then generate the notebook right away", which also skipped approving this task file before implementation.
+
+**Round 1 (superseded):** A geometry target grid N with the teacher at 16·N px, input N/2, guide k·N. B/C sweep 2× only. D Monzir owns the work.
 
 ## Design
 
-**One step (`StepRunner._step`)**, as cell 25 with the student window at tubelet 0. Shapes: B batch, S = 16·N.
-1. `teacher_main`: teacher on the sharp crop (B, 16, 3, S, S) → gt (B, 768, T/2, N, N); teacher on the half-size crop → bilinear to N/2 → (B, 768, T/2, N/2, N/2); guide = first T frames resized to G → (B, 3, T, G, G).
-2. `encode`, `decode_main`, `teacher_aug` (noise 0.05), `decode_aug`: `StudentStep.forward`, one module so DDP can wrap it.
-3. `loss`: rec + 0.1 · input consistency + 0.1 · self-consistency + 0.2 · temporal (copied from cell 15 / `temporal_dynamics_loss`).
-4. `backward` (GradScaler), `optim` (unscale, clip 1.0, AdamW).
+**One step (`StepRunner._step`).** Shapes: B batch, S = tp·r, g = tp/16, Go = g·r.
+1. `teacher` phase (no grad):
+   - `full_in` = view (B, 16, 3, S, S) resized to tp → feats (B, C, t_tok, g, g).
+   - K crops `cut_crops(view, offsets[k], tp)` → targets (B, C, t_tok, g, g).
+   - Guide = first T frames of the view resized to G → (B, 3, T, G, G).
+2. `encode` (once) and `decode_main` → pred (B, C, t_tok, Go, Go).
+3. `sc_prep` + `sc_pass`:
+   - `feat`: teacher on the noisy view → `decode(encoded, other_feats)`.
+   - `guide`: `photometric_augment(guide)` (brightness / contrast / noise, a stand-in for 2D's list, same cost class) → `decode(encode_image(aug_guide), feats)`.
+4. `loss`:
+   - rec: mean over K of `cosine_mse_3d(slice_pred(pred, off_k), target_k)`;
+   - + 0.1 input consistency (pred pooled to g vs feats);
+   - + 0.1 sc vs `pred.detach()`;
+   - + 0.2 temporal (mean over K, on the slices).
+5. `backward` (GradScaler), `optim` (unscale, clip 1.0, AdamW lr 2e-4, wd 1e-4).
 
-Each phase boundary synchronizes the GPUs and records time and the peak allocated memory per GPU since the last boundary, plus process RSS.
+Teacher passes per step: 1 + K (+ 1 for `feat`). Offsets are on whole output cells (16 view px), so the slice is exact.
 
-**Methods:**
-- `ckpt` wraps every layer of the 5 encoders (`image`, `query`, `key`, `key_features`, `aggregation`) and the cross-attention block in non-reentrant `torch.utils.checkpoint`.
-- `cpu_offload` / `gpu1_offload` use `saved_tensors_hooks` around the student forward and the losses. Tensors ≥ 1 MiB are copied to pinned RAM or GPU 1 and back in backward.
-- The teacher methods move the teacher (and the video) to GPU 1.
+**Self-consistency size (round 3):**
+- `sc_out` = 224 (AnyUp 2D): target = `AnyUp(guide, feats, 224²)` under no_grad. Prediction = `AnyUp(guide, other feats)` (`feat`) or `AnyUp(changed guide, feats)` (`guide`), at 224² with grad.
+- `sc_out` = the training grid: the cheap path above (`pred.detach()`, shared encoding).
 
-**Sweep:** guide sweep at batch 1, batch sweep at G = 2·N, pruning after the first failure, resume from the CSV.
+**Ladder sweep (round 3, replaces the round-2 grid sweep):** per method × sc variant × T (ascending), start at `EXACT_2D` and walk `ladder()`, stopping at the first configuration that fits. The rungs, best first:
+- (batch, K) ∈ (4, 4), (2, 4), (1, 4), (1, 2), (1, 1), at sc 224;
+- the same at sc 112, then at sc 56, then at sc 28 (the training grid);
+- then the same at guide 112.
+
+25 rungs. A T where nothing fits prunes the larger T. `upgrade_sweep` then tries r = 3, r = 4, guide 448 and teacher 448 on top of each result (normal and ckpt). The time per K is estimated from the measured teacher time per pass, so there is no separate K sweep any more.
+
+**Methods, sweep and measurement:**
+- `ckpt` checkpoints every encoder / decode layer and the cross-attention.
+- The offload methods use `saved_tensors_hooks` (tensors ≥ 1 MiB) to pinned RAM or GPU 1.
+- The teacher methods put the teacher and the view on GPU 1.
+- Main sweep per method × (tp, sc, r) × T: guide 224 → 448 at batch 1, then batch 2 … 16 at guide 224, K = 4. Pruning after the first failure; resume from the CSV.
+- The K sweep times K = 1, 2 at the largest T that fit (normal, else ckpt).
+- DDP runs the best normal / ckpt config per (tp, sc, r).
 
 ## Steps
 
 1. Profiler module + tests. 
 2. DDP script, tested on CPU (gloo, 2 processes). 
-3. Notebook; summary cell dry-run on a synthetic sweep. 
+3. Notebook; dry run of the sweep and summary cells on a fake memory model. 
 4. Monzir runs it on Kaggle (T4 × 2) and sends `sweep_results.csv`, `ddp_results.csv`, `summary.json`.
-5. Analysis: maximum target grid per T and method, guide and batch limits, time per step, recommendation for the next run.
-6. Close-out: update T06_training to "review what Monzir did".
+5. Analysis: limits and times per method; a proposal of r / guide / T / batch / K / sc / method, to agree with Monzir.
+6. Close-out: T06_training "review what Monzir did" (written in Step 3b, see the log); Task Index rows.
 
 ## Tests / Regression Checks
 
-- `ckpt` gives the same forward output (`torch.equal`) and gradients (rtol 1e-5) as `normal`, on CPU fp32.
-- `ckpt` saves < 50 % of the bytes autograd keeps (`saved_tensors_hooks` count).
+- **Crop alignment (key test):** a stand-in teacher (16 px average pooling) on each crop equals the window of the view's pooled grid at the crop's offset, exactly, for r = 1…4. Out-of-range offsets raise `ValueError` naming the function.
+- `ckpt` gives the same forward output (`torch.equal`) and gradients (rtol 1e-5) as `normal`, for both sc variants, CPU fp32.
+- `ckpt` saves < 50 % of the bytes autograd keeps.
 - OOM caught with the GPU named; GPU-1 methods skipped without GPU 1; RAM budget raises before allocating.
-- Sweep pruning and resume (fake runner).
-- Smoke step in the notebook (Cell 3): the current geometry (N=14, guide 224, T=8, batch 1) against T04_training's T4 numbers (10.05 GiB, 2.85 s/step).
+- Sweep pruning, resume, K sweep and summary (fake runner).
+- Smoke step in the notebook (Cell 3): teacher 224, r = 2, guide 224, T = 8, batch 1, K = 4, `feat`. No earlier reference exists for this pipeline.
 
 ## Done When
 
-- The Kaggle run's CSVs are analysed, and the maximum settings per method are reported to Monzir with time per step.
-- T06_training is marked "review what Monzir did".
+- The Kaggle run's CSVs are analysed, the settings for the next training run are agreed with Monzir, and recorded here and in DECISIONS.
+- T06_training updated (done in Step 3b), Task Index rows in sync.
 
 ## Implementation Log
 
-- **2026-12-12, Step 1:**
+- **2026-12-12, Step 1 (round-1 geometry):**
   - Added `anyup/data/training/step_profiler.py` and `tests/test_step_profiler.py`.
   - Local CPU env: torch 2.15.0+cpu, transformers 5.27.1 (scratch venv).
-  - pytest: 8 passed. With the neighbouring suites (`test_shared_image_encoding`, `test_temporal_dynamics_loss`): 30 passed.
-  - Checkpointing: output equal, grads within tolerance. Saved bytes 513.4 → 128.6 MiB (25 %), measured at guide 64², T=4, fp32 CPU.
-  - Fix: `Teacher.to` also moves the position table (a plain attribute, not moved by `.to()`).
+  - pytest: 8 passed (30 with `test_shared_image_encoding`, `test_temporal_dynamics_loss`).
+  - Checkpointing saved bytes 513.4 → 128.6 MiB (25 %) at guide 64², T=4, fp32 CPU.
 - **2026-12-12, Step 2:**
-  - Added `training/diagnostics/ddp_step.py`.
-  - `torchrun --nproc_per_node=2 … --tiny --method ckpt` on CPU (gloo): OK, 0.55 s/step on both ranks, row written.
-  - DDP needs `find_unused_parameters=True`: the attention `out_proj` is never used, because the block returns the averaged attention weights, not the layer output.
-- **2026-12-12, Step 3:**
-  - Added `training/diagnostics/T14_step_memory_diag.ipynb` (8 cells), generated by a script.
-  - Dry run of Cell 2 + Cell 5 on a synthetic sweep with a fake memory model: 768 rows (176 OK, 17 OOM, 572 PRUNED, 3 SKIP_NO_GPU1), all tables print.
-  - Not run on a GPU yet: that is Step 4.
+  - Added `training/diagnostics/ddp_step.py`; CPU gloo, 2 processes: OK.
+  - DDP needs `find_unused_parameters=True`: the attention `out_proj` is never used.
+- **2026-12-12, Step 3:** added the notebook (8 cells). Dry run on a fake memory model: all tables print.
+- **2026-12-12, pipeline change (round 2):** Monzir: "I was getting the training pipeline a little wrong". Read T06_training and AnyUp 2D's code (`train.py:178–236`, `post_collate.py` `BatchMultiCrop`, `utils/training.py`, `config/`). The 2D scheme is confirmed as T06 describes it. Two further 2D details:
+  - Self-consistency perturbs the guide photometrically and compares at 224².
+  - Training uses 5 backbones.
+
+  Changes:
+  - Old → new geometry: teacher at 16·N px with a blurred input N/2 → crop-as-target (Q1–Q6 round 2).
+  - `step_profiler.py` rewritten for the new step: `StepConfig` fields `teacher_px`, `sc`, `r`, `guide`, `T`, `batch`, `K`. Added crop helpers, the `sc` variants, `k_sweep`, a new `summarize`. Teacher, offload, checkpointing and meter are unchanged.
+  - `LR` / `WEIGHT_DECAY` set to cell 3's values (2e-4 / 1e-4; no effect on memory or time).
+  - Tests rewritten: 11 passed, 33 with the neighbouring suites.
+  - DDP script: new arguments; CPU gloo run OK (`ckpt`, `sc=guide`, 2.42 s/step per rank).
+  - Notebook regenerated (8 cells, all parse). Dry run on a fake memory model: 1,168 rows (113 OK, 104 OOM, 939 PRUNED, 12 SKIP_NO_GPU1); all tables and the DDP candidate selection print.
+  - The round-1 notebook was never run (Monzir was told not to).
+- **2026-12-12, Step 3b:** T06_training updated with Monzir's answers (old → new) and marked "review what Monzir did"; Muaaz's Task Index row updated. D-045.
+- **2026-12-12, round 3: AnyUp 2D first.** Monzir saw too many differences from AnyUp 2D in the round-2 test. Cause:
+  - I had mixed T06's provisional options and our own goals (r = 3 / 4, guide 448, teacher 448) into the main sweep.
+  - Part of the apparent gap was only patch size (DINOv2 14 vs VideoMAE 16).
+
+  The real differences left:
+  - self-consistency compared at the training grid instead of 224²;
+  - batch starting at 1 instead of 4.
+
+  Changes:
+  - `StepConfig` gets `sc_out`.
+  - `StudentStep` runs the 2D self-consistency path when `sc_out` is not the training grid.
+  - `sweep` / `k_sweep` replaced by `ladder_sweep` / `upgrade_sweep`, with `EXACT_2D`, `LADDER_BK`, `ladder()`, `describe_rung()`, `chosen_configs()`; new `summarize`.
+  - CSV gets `stage` / `rung` / `sc_out`.
+  - DDP script gets `--sc-out`.
+  - Notebook regenerated (`RUN_NAME` `T14_anyup2d_res_run1`).
+
+  Tests:
+  - pytest 16 passed (38 with the neighbouring suites).
+  - Checkpointing equality also holds on the 2D self-consistency path (both variants).
+  - DDP on CPU OK with `--sc-out 8`.
+  - Notebook dry run on a fake memory model: 270 configs run; the ladder downgrades in the agreed order, prunes and resumes; the upgrades and tables print.

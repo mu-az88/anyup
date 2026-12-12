@@ -1,4 +1,4 @@
-"""tests/test_step_profiler.py — T14 training-step profiler (CPU only, tiny random VideoMAE, no download)."""
+"""tests/test_step_profiler.py — T14 training-step profiler, crop-as-target step (CPU only, tiny random VideoMAE)."""
 import sys
 from types import SimpleNamespace
 
@@ -25,28 +25,50 @@ def teacher():
 
 def test_teacher_any_grid(teacher):
     teacher.set_grid(4)                                               # 64 px input, 4x4 tokens
-    out = teacher(torch.rand(2, 16, 3, 64, 64))
-    assert out.shape == (2, 32, 8, 4, 4)
-    out = teacher(torch.rand(1, 16, 3, 32, 32))                       # other size: resized to 64 inside
-    assert out.shape == (1, 32, 8, 4, 4)
+    assert teacher(torch.rand(2, 16, 3, 64, 64)).shape == (2, 32, 8, 4, 4)
+    assert teacher(torch.rand(1, 16, 3, 32, 32)).shape == (1, 32, 8, 4, 4)   # resized to 64 inside
     teacher.set_grid(2)
     assert teacher(torch.rand(1, 16, 3, 32, 32)).shape == (1, 32, 8, 2, 2)
 
 
-def test_run_config_normal_ok(teacher):
-    r = sp.StepRunner(teacher, dev0="cpu").run_config(sp.StepConfig("normal", 4, 8, 4, 2), warmup=1, timed=2)
+def test_crop_alignment_exact():
+    """The key geometry test: a crop's 'features' (16 px average pooling as a stand-in teacher) equal the
+    window of the view's full-resolution feature grid at the crop's offset, for every r."""
+    gen = torch.Generator().manual_seed(0)
+    for r in (1, 2, 3, 4):
+        tp, g = 64, 4                                                 # crop 64 px = 4 cells of 16 px
+        view = torch.rand(2, 1, 3, tp * r, tp * r, generator=gen)     # (B, F, 3, S, S)
+        pool = lambda x: torch.nn.functional.avg_pool2d(x.flatten(0, 1), 16).unflatten(0, x.shape[:2])
+        full_grid = pool(view).permute(0, 2, 1, 3, 4)                 # (B, 3, F, g*r, g*r) "output"
+        offs = sp.sample_offsets(3, 2, g, r, gen)                     # (K, B, 2)
+        assert offs.min() >= 0 and offs.max() <= g * (r - 1)
+        for k in range(3):
+            crop_feats = pool(sp.cut_crops(view, offs[k], tp)).permute(0, 2, 1, 3, 4)   # (B, 3, F, g, g)
+            assert torch.equal(sp.slice_pred(full_grid, offs[k], g), crop_feats)
+    with pytest.raises(ValueError, match="slice_pred"):
+        sp.slice_pred(torch.zeros(1, 1, 1, 8, 8), torch.tensor([[5, 0]]), 4)
+    with pytest.raises(ValueError, match="cut_crops"):
+        sp.cut_crops(torch.zeros(1, 1, 3, 128, 128), torch.tensor([[5, 0]]), 64)
+
+
+@pytest.mark.parametrize("sc,sc_out", [("feat", 4), ("guide", 4), ("feat", 8), ("guide", 8)])
+def test_run_config_ok(teacher, sc, sc_out):
+    # tiny teacher: g = 2, output 4; sc_out 4 = shared cheap path, 8 = AnyUp 2D path (separate passes)
+    cfg = sp.StepConfig("normal", teacher_px=32, sc=sc, sc_out=sc_out, r=2, guide=16, T=4, batch=2, K=2)
+    r = sp.StepRunner(teacher, dev0="cpu").run_config(cfg, warmup=1, timed=2)
     assert r["status"] == sp.OK, r
-    assert (r["input_grid"], r["t_tok"], r["teacher_px"]) == (2, 2, 64)
+    assert (r["grid"], r["out_grid"], r["view_px"], r["t_tok"]) == (2, 4, 64, 2)
+    assert r["teacher_passes"] == (4 if sc == "feat" else 3)
     assert r["s_step"] > 0 and r["clips_per_s"] == pytest.approx(2 / r["s_step"], rel=1e-3)
     assert all(r[f"ms_{p}"] > 0 for p in sp.PHASES)
-    assr = set(r) - set(sp.CSV_FIELDS) - {"guide_k"}
-    assert not assr, f"columns missing from CSV_FIELDS: {assr}"
+    missing = set(r) - set(sp.CSV_FIELDS)
+    assert not missing, f"columns missing from CSV_FIELDS: {missing}"
 
 
 def test_gpu1_methods_skip_without_gpu1(teacher):
     run = sp.StepRunner(teacher, dev0="cpu")
     for m in ("gpu1_offload", "teacher_gpu1", "ckpt_teacher_gpu1"):
-        assert run.run_config(sp.StepConfig(m, 4, 8, 2, 1))["status"] == sp.SKIP_NO_GPU1
+        assert run.run_config(sp.StepConfig(m, 32, "feat", 4, 2, 32, 2, 1, 1))["status"] == sp.SKIP_NO_GPU1
 
 
 def test_oom_is_caught_and_device_named(teacher, monkeypatch):
@@ -55,29 +77,31 @@ def test_oom_is_caught_and_device_named(teacher, monkeypatch):
     def boom(*a, **k):
         raise torch.cuda.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB. GPU 1 has a total ...")
     monkeypatch.setattr(run, "_step", boom)
-    r = run.run_config(sp.StepConfig("normal", 4, 8, 2, 1))
+    r = run.run_config(sp.StepConfig("normal", 32, "feat", 4, 2, 32, 2, 1, 1))
     assert (r["status"], r["error"]) == (sp.OOM, "GPU 1")
 
 
-def _student_grads(ckpt, seed=0):
-    torch.manual_seed(seed)
+def _student_grads(ckpt, sc, sc_out=(4, 4)):
+    torch.manual_seed(0)
     anyup = AnyUp(**sp.MODEL_KWARGS)
     if ckpt:
         sp.apply_checkpointing(anyup)
     student = sp.StudentStep(anyup)
     g = torch.Generator().manual_seed(1)
     guide = torch.rand(1, 3, 4, 16, 16, generator=g)                  # (B, 3, T, G, G)
-    low = torch.randn(1, 32, 2, 2, 2, generator=g)                    # (B, C, t_tok, N/2, N/2)
-    aug = torch.randn(1, 32, 2, 2, 2, generator=g)
-    pred, pred_aug = student(guide, low, (4, 4), aug_fn=lambda: aug)
-    (pred.square().mean() + pred_aug.abs().mean()).backward()
+    feats = torch.randn(1, 32, 2, 2, 2, generator=g)                  # (B, C, t_tok, g, g)
+    other = torch.randn(1, 32, 2, 2, 2, generator=g) if sc == "feat" else torch.rand(1, 3, 4, 16, 16, generator=g)
+    pred, pred_sc, target = student(guide, feats, (4, 4), sc_fn=lambda: (sc, other), sc_out=sc_out)
+    assert (target is None) == (tuple(sc_out) == (4, 4))
+    (pred.square().mean() + pred_sc.abs().mean()).backward()
     names = [n.replace(".m.", ".").replace("cross_decode.m", "cross_decode") for n, _ in anyup.named_parameters()]
     return pred.detach(), {n: p.grad.clone() for n, (_, p) in zip(names, anyup.named_parameters()) if p.grad is not None}
 
 
-def test_checkpointing_same_output_and_grads():
-    p0, g0 = _student_grads(False)
-    p1, g1 = _student_grads(True)
+@pytest.mark.parametrize("sc,sc_out", [("feat", (4, 4)), ("guide", (4, 4)), ("feat", (8, 8)), ("guide", (8, 8))])
+def test_checkpointing_same_output_and_grads(sc, sc_out):
+    p0, g0 = _student_grads(False, sc, sc_out)
+    p1, g1 = _student_grads(True, sc, sc_out)
     assert torch.equal(p0, p1)
     assert g0.keys() == g1.keys() and len(g0) > 20
     for n in g0:
@@ -116,26 +140,48 @@ def test_offloader_budget_and_passthrough():
     assert off.unpack(cpu_t) is cpu_t
 
 
-def test_sweep_prunes_and_resumes(tmp_path):
-    calls = []
-
-    def fake(cfg):                                                    # "fits" when guide^2 * T * batch is small
+def _fake_runner(calls):
+    def fake(cfg):                                                    # toy memory: fits when this is small
         calls.append(cfg)
-        ok = cfg.guide ** 2 * cfg.T * cfg.batch <= 16 * 16 * 4 and cfg.target <= 8
-        return dict(sp.asdict(cfg), status=sp.OK if ok else sp.OOM, error="", s_step=1.0,
-                    clips_per_s=float(cfg.batch), gib_dev0_peak=1.0)
+        mem = cfg.batch * cfg.T * (cfg.sc_out ** 2 / 224 ** 2 * 8 + (cfg.guide / 224) ** 2 * 2 + cfg.out_grid ** 2 / 784)
+        ok = mem <= 40
+        return dict(sp.asdict(cfg), grid=cfg.grid, out_grid=cfg.out_grid, view_px=cfg.view_px,
+                    teacher_passes=1 + cfg.K + (cfg.sc == "feat"), status=sp.OK if ok else sp.OOM, error="",
+                    s_step=0.1 * cfg.T + 0.13 * cfg.K, clips_per_s=float(cfg.batch), gib_dev0_peak=mem / 3,
+                    ms_teacher=130.0 * (1 + cfg.K + (cfg.sc == "feat")))
+    return fake
+
+
+def test_ladder_downgrades_in_order_and_resumes(tmp_path):
+    calls = []
     path = tmp_path / "r.csv"
-    rows = sp.sweep(fake, ["normal"], [4, 8, 16], [2, 4, 8], [1, 2, 4], [1, 2, 4], 2, path, log=lambda *_: None)
-    status = {sp._key_of(r): r["status"] for r in rows}
-    assert status[("normal", 8, 16, 2, 1)] == sp.OK                   # 16^2*2 = 512 fits
-    assert status[("normal", 8, 16, 8, 1)] == sp.OOM                  # 16^2*8 = 2048 does not
-    assert status[("normal", 8, 32, 8, 1)] == sp.PRUNED               # larger guide after a failure
-    assert status[("normal", 16, 16, 2, 1)] == sp.OOM                 # N=16 never fits ...
-    assert status[("normal", 16, 16, 4, 1)] == sp.PRUNED              # ... so its larger T are pruned
-    assert all(c.target != 16 or c.T == 2 for c in calls)
-    n_calls = len(calls)
-    rows2 = sp.sweep(fake, ["normal"], [4, 8, 16], [2, 4, 8], [1, 2, 4], [1, 2, 4], 2, path, log=lambda *_: None)
-    assert len(calls) == n_calls and len(rows2) == len(rows)          # resume: nothing re-run
-    s = sp.summarize(rows2)
-    mt = {(r["method"], r["T"]): r["max_target"] for r in s["max_target"]}
-    assert mt[("normal", 2)] == 8
+    rows = sp.ladder_sweep(_fake_runner(calls), ["normal"], ["feat"], [2, 4, 8, 16], path, log=lambda *_: None)
+    ch = {int(c["T"]): c for c in sp.chosen_configs(rows)}
+    # T=2: batch 4 at the AnyUp 2D sizes costs 4*2*(8+2+1) = 88 > 40; batch 1 = 22 fits -> downgrade batch only
+    assert (int(ch[2]["batch"]), int(ch[2]["K"]), int(ch[2]["sc_out"]), int(ch[2]["guide"])) == (1, 4, 224, 224)
+    # T=4: batch 1 at sc 224 = 44 > 40 and K does not help (no K in the toy cost) -> sc 112, where the ladder
+    # starts again at batch 4 (80, too big) then batch 2 (40, fits)
+    assert (int(ch[4]["batch"]), int(ch[4]["K"]), int(ch[4]["sc_out"])) == (2, 4, 112)
+    first = [c for c in calls if c.T == 2][0]
+    assert (first.batch, first.K, first.sc_out, first.guide, first.r, first.teacher_px) == (4, 4, 224, 224, 2, 224)
+    assert sp.describe_rung(224, 112, 2, 4, 28) == "batch 4→2, sc 224²→112²"
+    n = len(calls)
+    sp.ladder_sweep(_fake_runner(calls), ["normal"], ["feat"], [2, 4, 8, 16], path, log=lambda *_: None)
+    assert len(calls) == n                                            # resume: nothing re-run
+    ups = sp.upgrade_sweep(_fake_runner(calls), path, methods=("normal",), log=lambda *_: None)
+    assert {r["rung"] for r in ups} == set(sp.UPGRADES)
+    r3 = [r for r in ups if r["rung"] == "r3" and int(r["T"]) == 2][0]
+    assert (int(r3["r"]), int(r3["out_grid"]), int(r3["batch"])) == (3, 42, 1)
+    s = sp.summarize(sp.read_rows(path))
+    c2 = [c for c in s["chosen"] if c["T"] == 2][0]
+    assert c2["downgrades"] == "batch 4→1"
+    assert c2["s_step_K1_est"] == pytest.approx(c2["s_step"] - 3 * 0.13, abs=1e-3)
+    assert len(s["upgrades"]) == len(ups)
+
+
+def test_ladder_prunes_larger_T(tmp_path):
+    calls = []
+    never = lambda cfg: dict(_fake_runner(calls)(cfg), status=sp.OOM)
+    rows = sp.ladder_sweep(never, ["normal"], ["feat"], [2, 4], tmp_path / "r.csv", log=lambda *_: None)
+    assert all(c.T == 2 for c in calls) and len(calls) == len(sp.ladder(28))
+    assert [r["status"] for r in rows if int(r["T"]) == 4] == [sp.PRUNED]

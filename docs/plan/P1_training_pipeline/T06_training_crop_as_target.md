@@ -5,9 +5,11 @@
 | Task ID | T06_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `feat/t06-crop-as-target` (from `main` `f6b3527`) |
-| Status | Q&A |
+| Status | review what Monzir did (Monzir took the task over, 2026-12-12, D-045; settings come from T14) |
 | Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. D-036 (2026-12-02): one change per run; the real T06 run is R3, after R1 (T01 Step 6) and R2 (new data, 2× scheme, also the ablation baseline). Implementing and testing T06 needs neither. |
 | Blocks | — |
+
+> **2026-12-12: Monzir took this task over (D-045).** He confirmed the crop-as-target scheme (AnyUp 2D) and changed Q2–Q5 and Q7 below: the values are now chosen from the measured limits of `docs/plan/P2_optimization/T14_training_step_memory_diagnosis.md`. Muaaz: review what Monzir did.
 
 > **Before Q&A / execution, remind Muaaz of the four "Read first" sections below:** the memory notes, what AnyUp 2D does, the tunable hyperparameters (r and the others), and the minimum source video size per ratio. They were discussed on 2026-11-26 and are not yet decisions.
 
@@ -128,13 +130,13 @@ In progress (Q1–Q12 posted 2026-12-02; Q1–Q6 answered 2026-12-03).
 | # | Question | Answer | Status |
 |---|---|---|---|
 | 1 | Data for building and testing T06: (a) a small high-res sample now, real dataset chosen separately (A5); (b) real dataset first; (c) DAVIS train 480p (r = 2 only) | **(a)**: build and test on a small high-res sample. Its short side must be ≥ 672 px (r = 3, Q2), so 720p or more. The real training dataset is decided under A5. | provisional (2026-12-03) |
-| 2 | r: (a) fixed 2; (b) {2, 4} (needs 1080p); (c) {2, 3} (720p); (d) continuous range | **(c) r ∈ {2, 3}**: output grids 28×28 and 42×42 from 14×14. Munther's benchmark ratio r = 4 (VideoMAE 448 → 112²) is **not trained**, so it is reached by extrapolation (as AnyUp 2D trains at 2 and is used at 8/16). | provisional (2026-12-03) |
+| 2 | r: (a) fixed 2; (b) {2, 4} (needs 1080p); (c) {2, 3} (720p); (d) continuous range | **Monzir 2026-12-12: r ∈ {2, 3, 4} measured in T14; the training set is chosen from its numbers** (Inter4K is 1080p, so r = 4 is possible). Was: **(c) r ∈ {2, 3}**: output grids 28×28 and 42×42 from 14×14. Munther's benchmark ratio r = 4 (VideoMAE 448 → 112²) is **not trained**, so it is reached by extrapolation (as AnyUp 2D trains at 2 and is used at 8/16). | provisional (2026-12-03) |
 | 2b | How r is sampled: (a) per step, uniform over {2, 3}; (b) per step, weighted toward 3; (c) tied to the T curriculum | **(a) per step, uniform** (one r per step: all clips of a batch share the output size). | provisional (2026-12-03) |
-| 3 | Guide resolution: (a) 224 px; (b) 224·r (high OOM risk) | **(a) 224 px** (AnyUp 2D). | provisional (2026-12-03) |
-| 4 | Teacher input size, full frame and crop: (a) 224 → 14² tokens; (b) 448 + `interpolate_pos` → 28² tokens | **(a) 224**: the full frame (224·r px) is resized to 224; the crop is a native 224 crop. | provisional (2026-12-03) |
-| 5 | K crops per full frame (each = one more 16-frame teacher pass, no grad): 1 / 2 / 4 | **K = 2**: 3 teacher passes per step (full + 2 crops), vs 2 now (target + blurred input). | provisional (2026-12-03) |
+| 3 | Guide resolution: (a) 224 px; (b) 224·r (high OOM risk) | **Monzir 2026-12-12: 224 and 448 measured in T14; chosen from its numbers.** Was: **(a) 224 px** (AnyUp 2D). | provisional (2026-12-03) |
+| 4 | Teacher input size, full frame and crop: (a) 224 → 14² tokens; (b) 448 + `interpolate_pos` → 28² tokens | **Monzir 2026-12-12: 224 and 448 measured in T14 (448 only at r = 2: 1080p data); chosen from its numbers.** Was: **(a) 224**: the full frame (224·r px) is resized to 224; the crop is a native 224 crop. | provisional (2026-12-03) |
+| 5 | K crops per full frame (each = one more 16-frame teacher pass, no grad): 1 / 2 / 4 | **Monzir 2026-12-12: K ∈ {1, 2, 4} timed in T14; chosen from its numbers.** Was: **K = 2**: 3 teacher passes per step (full + 2 crops), vs 2 now (target + blurred input). | provisional (2026-12-03) |
 | 6 | Crop position: (a) aligned to the output grid (exact slice); (b) free (interpolated slicing) | **(a) grid-aligned**: one output cell = 16 px of the 224·r full frame at both r, so crop offsets are multiples of 16 px (0…224·(r−1)), and the slice `[oy:oy+14, ox:ox+14]` is exact. Same box in every frame (a tube). | provisional (2026-12-03) |
-| 7 | Regularizers: input consistency, self-consistency (0.1, as in 2D), temporal loss on the slices: each on/off | **All on**, at the current cell 3 weights: `lambda_input_consistency` 0.1, `lambda_self_consistency` 0.1, `lambda_temporal_consistency` = the value chosen from R1 (now 0.2). The temporal loss is applied to the crop slices against the crop targets. | provisional (2026-12-03) |
+| 7 | Regularizers: input consistency, self-consistency (0.1, as in 2D), temporal loss on the slices: each on/off | **Monzir 2026-12-12: self-consistency variant measured in T14, either ours (noisy view → other features) or AnyUp 2D's (colour-changed guide, same features, second guide pass); chosen from its numbers. The rest unchanged.** Was: **All on**, at the current cell 3 weights: `lambda_input_consistency` 0.1, `lambda_self_consistency` 0.1, `lambda_temporal_consistency` = the value chosen from R1 (now 0.2). The temporal loss is applied to the crop slices against the crop targets. | provisional (2026-12-03) |
 | 8 | Validation: fixed center crop at which r? | **r = 4** (Munther's benchmark ratio; untrained under Q2, so validation measures extrapolation). **Conflict:** a sharp r = 4 target needs a full frame ≥ 896 px short side; 720p data (Q2) can't provide it → Q8b. | provisional (2026-12-03) |
 | 8b | How to get r = 4 validation with 720p training data: (a) a separate small ≥ 1080p validation set; (b) both data sets ≥ 1080p; (c) validate at r = 3 instead (Q8 change) | **(a) a separate small ≥ 1080p validation set**; training data may stay 720p. | provisional (2026-12-03) |
 | 9 | Current 2× scheme: (a) keep as a config switch (ablation baseline, R2's mode); (b) replace | **(a) keep as a config switch.** | provisional (2026-12-03) |
@@ -250,3 +252,11 @@ _Updated live during implementation. Per step: what changed, files touched, test
 - **2026-12-03: Q7–Q10, Q12 answered (D-038 follow-up), provisional.** Q7 all on (weights checked in `Train_3D_full.ipynb` cell 5: input 0.1, self 0.1, temporal 0.2 → R1's value); Q8 r = 4; Q9 (a); Q10 (a); Q12 start now, wait before a real run. Found: Q8 (r = 4) conflicts with Q2's 720p data (r = 4 needs ≥ 896 px), added Q8b. Still open: Q2b, Q8b, Q11.
 - **2026-12-03: Q2b, Q8b, Q11 answered; Q13–Q16 asked and answered** (all provisional). Q2b (a) uniform per step; Q8b (a) separate ≥ 1080p validation set; Q11 (a) neither. New questions from reading cells 3/9/11/12/13, `teacher.py` and `AnyUp.encode_image`: Q13 (a) resize 672 → 448 at r = 2; Q14 (a) random square + resize; Q15 (a) debug on UCF-101; Q16 (a) both validations. (Asked as "Q17" in chat; renumbered Q16 here, no gap.) Checked: `encode_image` pools the 224 guide to any output size (`adaptive_avg_pool3d`), so 28² / 42² / 56² outputs work. Found: the old `anyup/data/crop_sampler.py` crops coarse input features, not reused. Scope, Design, Steps, Tests, Done When written (draft); waiting for Muaaz's OK.
 - **2026-12-12: branch created (Step 0).** `feat/t06-crop-as-target` from `main` `f6b3527`, created and pushed at Muaaz's request so Munther can read the draft. Docs only (this file, `plan.md`, D-038); no code. The design still waits for Muaaz's OK.
+- **2026-12-12: taken over by Monzir (D-045).** Monzir confirmed the crop-as-target scheme after comparing it with AnyUp 2D's code, in his T14 chat. Changed answers (old → new):
+  - Q2: r {2, 3} → {2, 3, 4} measured.
+  - Q3: guide 224 → 224 / 448 measured.
+  - Q4: teacher 224 → 224 / 448 measured (448 at r = 2 only).
+  - Q5: K = 2 → {1, 2, 4} timed.
+  - Q7: self-consistency → both variants measured.
+
+  Final values come from T14's Kaggle run (`docs/plan/P2_optimization/T14_training_step_memory_diagnosis.md`). Status → "review what Monzir did". No code here yet; the profiler's `sample_offsets` / `cut_crops` / `slice_pred` (`anyup/data/training/step_profiler.py`) implement this design's geometry and its alignment test.

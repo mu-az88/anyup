@@ -1,8 +1,8 @@
 """T14: DDP throughput check of the AnyUp3D training step. Each process (one per GPU) runs its own clips with its
 own teacher; AnyUp3D's gradients are averaged across processes (DistributedDataParallel).
 
-    torchrun --nproc_per_node=2 training/diagnostics/ddp_step.py --method ckpt --target 28 --guide 56 --T 8 \
-        --batch 1 --out /kaggle/working/<run>/ddp_results.csv
+    torchrun --nproc_per_node=2 training/diagnostics/ddp_step.py --method ckpt --teacher-px 224 --sc feat --sc-out 224 \
+        --r 2 --guide 224 --T 8 --batch 1 --K 4 --out /kaggle/working/<run>/ddp_results.csv
 
 Only "normal" and "ckpt": the GPU-1 methods need the second GPU for themselves. Run a configuration here only
 after the single-GPU sweep found it OK at the same batch: if one process runs out of memory, the other waits
@@ -23,7 +23,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 from anyup.data.training import step_profiler as sp
 
-DDP_FIELDS = ["method", "target", "guide", "T", "batch_per_gpu", "world", "status", "error", "s_step",
+DDP_FIELDS = ["method", "teacher_px", "sc", "sc_out", "r", "out_grid", "guide", "T", "batch_per_gpu", "K", "world", "status", "error", "s_step",
               "clips_per_s_total", "frames_per_s_total", "s_step_per_rank", "gib_peak_per_rank",
               "ms_backward_per_rank"]
 
@@ -39,8 +39,12 @@ def _tiny_teacher(device):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", choices=["normal", "ckpt"], required=True)
-    ap.add_argument("--target", type=int, required=True)                # N: target grid (input = N/2)
+    ap.add_argument("--teacher-px", type=int, default=224)              # teacher input px (224 native / 448)
+    ap.add_argument("--sc", choices=list(sp.SC_VARIANTS), required=True)
+    ap.add_argument("--sc-out", type=int, required=True)                # self-consistency output side; ↑ memory ∝ sc_out² (224 = AnyUp 2D)
+    ap.add_argument("--r", type=int, required=True)                     # zoom; ↑ output grid (teacher_px/16)·r, memory ∝ r²
     ap.add_argument("--guide", type=int, required=True)                 # G px; ↑ memory ∝ T·G² (same config as the sweep row)
+    ap.add_argument("--K", type=int, required=True)                     # target crops per clip; ↑ one teacher pass each
     ap.add_argument("--T", type=int, required=True)                     # frames per clip; ↑ memory ∝ T
     ap.add_argument("--batch", type=int, default=1)                     # clips per GPU; ↑ memory ∝ batch
     ap.add_argument("--warmup", type=int, default=2)
@@ -67,14 +71,16 @@ def main():
     wrap = lambda m: DDP(m, device_ids=[dev.index] if cuda else None,
                          find_unused_parameters=True)                   # the attention out_proj is never used
     runner = sp.StepRunner(teacher, dev0=dev, seed=0 + rank, wrap_student=wrap)
-    row = runner.run_config(sp.StepConfig(a.method, a.target, a.guide, a.T, a.batch), a.warmup, a.timed)
+    cfg = sp.StepConfig(a.method, a.teacher_px, a.sc, a.sc_out, a.r, a.guide, a.T, a.batch, a.K)
+    row = runner.run_config(cfg, a.warmup, a.timed)
 
     rows = [None] * world
     dist.all_gather_object(rows, row)
     if rank == 0:
         ok = all(r["status"] == sp.OK for r in rows)
         s = max(r["s_step"] for r in rows) if ok else None             # a DDP step waits for the slowest process
-        out = dict(method=a.method, target=a.target, guide=a.guide, T=a.T, batch_per_gpu=a.batch, world=world,
+        out = dict(method=a.method, teacher_px=a.teacher_px, sc=a.sc, sc_out=a.sc_out, r=a.r, out_grid=cfg.out_grid, guide=a.guide,
+                   T=a.T, batch_per_gpu=a.batch, K=a.K, world=world,
                    status=sp.OK if ok else "/".join(r["status"] for r in rows),
                    error="; ".join(r["error"] for r in rows if r["error"]),
                    s_step=s, clips_per_s_total=round(world * a.batch / s, 4) if ok else None,
