@@ -486,3 +486,11 @@ Entry format:
 - **Decision:** Monzir: "just delete the old loader we dont need that old design anymore, and no need for comparison". `UCF101TopNDataset` / old `build_loader` (Train_3D_full cell 9), `cfg.frame_stride`, and `teacher.sample_clip_indices` / `teacher.assemble_clip` (+ tests) are deleted. Cell 9 now copies the Inter4K 1080p copy to local disk and builds the D-042 chunk loader (`anyup/data/training/clip_dataset.py`); validation uses the Inter4K val split. Q16 regression check dropped.
 - **Where:** `anyup/data/training/clip_dataset.py` (new), `tests/test_clip_dataset.py` (new), `anyup/data/training/teacher.py`, `tests/test_teacher_16frame.py`, `Train_3D_full.ipynb` (cells 3, 9, 13).
 - **Affects:** teacher 16-frame fix (D-004–D-006): its clip sampler is gone, the 16-frame teacher input stays. `train_3d_full.py` (D-012, read-only export) still shows the old loader; not edited, by D-012. Validation loss is not comparable with earlier runs (other data, ~2× the clips). S24 (no Colab check).
+
+## D-044 — P2_optimization opened; T14 training-step diagnosis; target grid before guide
+
+- **Date:** 2026-12-12
+- **Branch:** `optimization`
+- **Decision:** Monzir opens P2 (Optimization, his numbering, from T14). Precision changes and the attention rewrite are deferred until a trained model exists to compare against. Direction for training resolution: raise the **target grid** first, input = target / 2; the guide only has to stay bigger than the target and can shrink to fit memory; raise the batch where the frames allow it; use Kaggle's 2 × T4. T14 measures the limits with the real training step on random video (`anyup/data/training/step_profiler.py`, `training/diagnostics/`). Monzir owns this; Muaaz's T06_training (crop-as-target) becomes "review what Monzir did" at T14 close-out.
+- **Where:** `docs/plan/P2_optimization/` (plan + T14), `anyup/data/training/step_profiler.py`, `tests/test_step_profiler.py`, `training/diagnostics/T14_step_memory_diag.ipynb`, `training/diagnostics/ddp_step.py`.
+- **Affects:** T06_training (ownership, after T14). D-031 / T04_training numbers are the reference for the smoke step. Training geometry in `Train_3D_full.ipynb` (guide 224 → 14², 2×) is unchanged until a run is chosen from T14's results. `CLAUDE.md` says Colab + Drive; Kaggle is now also used for T14 (the notebook supports both).

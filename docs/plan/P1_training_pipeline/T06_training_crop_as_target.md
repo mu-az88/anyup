@@ -4,8 +4,8 @@
 |---|---|
 | Task ID | T06_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
-| Branch | — (not created yet; from `main` when the task starts) |
-| Status | todo |
+| Branch | `feat/t06-crop-as-target` (from `main` `f6b3527`) |
+| Status | Q&A |
 | Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. D-036 (2026-12-02): one change per run; the real T06 run is R3, after R1 (T01 Step 6) and R2 (new data, 2× scheme, also the ablation baseline). Implementing and testing T06 needs neither. |
 | Blocks | — |
 
@@ -17,14 +17,15 @@ Train AnyUp3D on the same kind of job it does at inference: real teacher feature
 
 ## Scope
 
-- In scope (draft, to be settled in Q&A):
-  - A pair sampler for video: a full frame and a zoomed crop tube (same spatial box in every frame), plus the crop offset in output cells.
-  - The training step in `Train_3D_full.ipynb` cell 13: upsample the full frame to (14r)×(14r), slice the crop region, compare with the teacher features of the crop.
-  - Validation at a fixed r with a fixed center crop.
-  - A VRAM measurement at the largest r and T=8 before any real run (OOM rule).
-- Out of scope (draft):
-  - Choosing/downloading the new dataset itself (A5), unless Q&A pulls it in.
-  - Teacher-feature caching (C2), gradient accumulation (A6).
+- In scope:
+  - New module `anyup/data/training/crop_target.py` (pure torch): r sampling, crop offsets, full frame + K crops from a loaded clip, slicing the prediction, centre offsets for validation, the square-frame transform. With pytest.
+  - New module `anyup/data/training/video_folder.py`: a label-free dataset over a folder of videos (for the ≥ 720p training data and the ≥ 1080p r = 4 validation set). With pytest.
+  - `Train_3D_full.ipynb`: config switch `cfg.train_mode` (`"synthetic_2x"` = today, the default; `"crop_target"` = T06), cell 9 loader frame mode, cell 13 crop_target training branch and r = 4 validation, a commented T06 debug block in cell 3.
+  - A Colab debug run on UCF-101 (Q15): r = 1 identity check, VRAM at T = 8 / r = 3 and r = 4 validation.
+- Out of scope:
+  - Choosing/downloading the real datasets (A5; Q1, Q8b), and the real run R3 (Q12: agree with Munther first).
+  - Frames per call and guide density (Q11), teacher-feature caching (C2), gradient accumulation (A6).
+  - The old `anyup/data/crop_sampler.py` (old `dataloader.py` path): it crops coarse *input* features at a feature-space ratio, not a native-pixel target crop; not reused, not changed.
 
 ## Read first (1): what the current training does (checked 2026-11-26, `main` `c4e6fcf`)
 
@@ -120,43 +121,120 @@ What each source allows, from its short side (max r = short side ÷ 224):
 
 ## Q&A (decisions agreed before implementation)
 
-Not started. Questions to ask when the task starts (draft):
+In progress (Q1–Q12 posted 2026-12-02; Q1–Q6 answered 2026-12-03).
 
-| # | Question | Answer |
-|---|---|---|
-| 1 | Which source video, at what resolution (sets the max r, table above)? | — |
-| 2 | r: fixed 2 (AnyUp 2D), a set ({2, 3} on 720p; {2, 4} needs 1080p), or a range? How is it sampled? | — |
-| 3 | Guide at 224 px (AnyUp 2D, cheap) or 224·r? | — |
-| 4 | K crops per full frame (AnyUp 2D: 4)? | — |
-| 5 | Regularizers: input consistency, self-consistency (on/off), temporal loss on the slices? | — |
-| 6 | Validation: fixed r and a center crop, which r? | — |
-| 7 | Keep the current 2× scheme as the ablation baseline (a config switch) or replace it? | — |
-| 8 | Retrain from the 2D initialization (md) or continue from a checkpoint? | — |
+**Status of an answer:** `provisional` = Muaaz's answer, open to change before implementation ends. A change edits the answer here in place and adds an old → new line (with the reason) to the Implementation Log. `final` = locked (set when the task file is approved). `open` = not answered.
+
+| # | Question | Answer | Status |
+|---|---|---|---|
+| 1 | Data for building and testing T06: (a) a small high-res sample now, real dataset chosen separately (A5); (b) real dataset first; (c) DAVIS train 480p (r = 2 only) | **(a)**: build and test on a small high-res sample. Its short side must be ≥ 672 px (r = 3, Q2), so 720p or more. The real training dataset is decided under A5. | provisional (2026-12-03) |
+| 2 | r: (a) fixed 2; (b) {2, 4} (needs 1080p); (c) {2, 3} (720p); (d) continuous range | **(c) r ∈ {2, 3}**: output grids 28×28 and 42×42 from 14×14. Munther's benchmark ratio r = 4 (VideoMAE 448 → 112²) is **not trained**, so it is reached by extrapolation (as AnyUp 2D trains at 2 and is used at 8/16). | provisional (2026-12-03) |
+| 2b | How r is sampled: (a) per step, uniform over {2, 3}; (b) per step, weighted toward 3; (c) tied to the T curriculum | **(a) per step, uniform** (one r per step: all clips of a batch share the output size). | provisional (2026-12-03) |
+| 3 | Guide resolution: (a) 224 px; (b) 224·r (high OOM risk) | **(a) 224 px** (AnyUp 2D). | provisional (2026-12-03) |
+| 4 | Teacher input size, full frame and crop: (a) 224 → 14² tokens; (b) 448 + `interpolate_pos` → 28² tokens | **(a) 224**: the full frame (224·r px) is resized to 224; the crop is a native 224 crop. | provisional (2026-12-03) |
+| 5 | K crops per full frame (each = one more 16-frame teacher pass, no grad): 1 / 2 / 4 | **K = 2**: 3 teacher passes per step (full + 2 crops), vs 2 now (target + blurred input). | provisional (2026-12-03) |
+| 6 | Crop position: (a) aligned to the output grid (exact slice); (b) free (interpolated slicing) | **(a) grid-aligned**: one output cell = 16 px of the 224·r full frame at both r, so crop offsets are multiples of 16 px (0…224·(r−1)), and the slice `[oy:oy+14, ox:ox+14]` is exact. Same box in every frame (a tube). | provisional (2026-12-03) |
+| 7 | Regularizers: input consistency, self-consistency (0.1, as in 2D), temporal loss on the slices: each on/off | **All on**, at the current cell 3 weights: `lambda_input_consistency` 0.1, `lambda_self_consistency` 0.1, `lambda_temporal_consistency` = the value chosen from R1 (now 0.2). The temporal loss is applied to the crop slices against the crop targets. | provisional (2026-12-03) |
+| 8 | Validation: fixed center crop at which r? | **r = 4** (Munther's benchmark ratio; untrained under Q2, so validation measures extrapolation). **Conflict:** a sharp r = 4 target needs a full frame ≥ 896 px short side; 720p data (Q2) can't provide it → Q8b. | provisional (2026-12-03) |
+| 8b | How to get r = 4 validation with 720p training data: (a) a separate small ≥ 1080p validation set; (b) both data sets ≥ 1080p; (c) validate at r = 3 instead (Q8 change) | **(a) a separate small ≥ 1080p validation set**; training data may stay 720p. | provisional (2026-12-03) |
+| 9 | Current 2× scheme: (a) keep as a config switch (ablation baseline, R2's mode); (b) replace | **(a) keep as a config switch.** | provisional (2026-12-03) |
+| 10 | Initialization: (a) 2D weights; (b) continue from a checkpoint | **(a) 2D weights** (confirms D-036). | provisional (2026-12-03) |
+| 11 | (Rebuilt; the 2026-12-02 text was not recorded.) Does T06 also address frames per call (eval 8, training ≤ 4) or guide density (S18)? (a) neither; (b) frames per call; (c) S18; (d) both | **(a) neither**: T06 is crop-as-target only (one change per run, D-036). | provisional (2026-12-03) |
+| 12 | Ownership: start the code now and agree with Munther before any real run, or wait for Munther? | **Start the code now; wait (agree with Munther) before any real run.** | provisional (2026-12-03) |
+| 13 | Frames are loaded at 672 px (224 · max r). At r = 2 the full frame is 448 px: (a) resize 672 → 448; (b) a random 448 window of the 672 frame | **(a) resize**: the same whole scene at both r (as AnyUp 2D: source resized to the full size, then native crops). | provisional (2026-12-03) |
+| 14 | Square frames from non-square video (cell 9 now squashes to 256×256): (a) random square on the short side, then resize; (b) centre square; (c) squash | **(a) random square on the short side, then resize to 672**, the same box for all 16 frames. (Validation uses the centre square: it must be deterministic.) | provisional (2026-12-03) |
+| 15 | Data for the first Colab debug run: (a) UCF-101 now (r = 1 identity check at native 224; shapes and VRAM at r = 3 / 4 on upscaled frames); (b) wait for the high-res sample | **(a) UCF-101 now.** The high-res sample (Q1) is needed only for quality checks. | provisional (2026-12-03) |
+| 16 | Validation in crop_target mode: (a) both: the current synthetic-2× validation (`loss/val_rec`, comparable across R1/R2/R3) plus r = 4 (`loss/val_r4`) once the ≥ 1080p set exists; (b) only r = 4 | **(a) both.** | provisional (2026-12-03) |
 
 ## Design
 
-To be written after Q&A. The md's outline (steps 3–7 of A4):
-- Pair sampler → `full`, `zoom`, crop offset in output cells.
-- `pred_full = anyup(full, teacher(full), output_size=(14r, 14r))`, then `pred_feats = pred_full[..., oy:oy+14, ox:ox+14]` vs `teacher(zoom)`.
-- Checks:
-  - At r = 1 the task becomes identity, so the loss should go to about 0.
-  - PCA of prediction vs target, for alignment.
-  - VRAM at the largest r, T = 8.
+_Draft, 2026-12-03, from the code at `main` `f6b3527` (notebook cells 3, 9, 11, 12, 13; `teacher.py`; `AnyUp.encode_image`). Waiting for Muaaz's OK._
+
+### Geometry (one step, crop_target mode)
+
+```
+clip (B, 16, 3, 672, 672)          loaded: random square on the short side → resize to 672 (Q14); 672 = 224·max(r)
+ │  r ~ uniform{2, 3} per step (Q2, Q2b)
+ ├─ full_r  = resize to 224·r       r = 3: as loaded; r = 2: 672 → 448 (Q13)
+ │   ├─ full_in = resize to 224 ──► teacher ──► feats (B, 768, T_tok, 14, 14)   input (real, sharp, Q4)
+ │   │          └─ guide (B, 3, T, 224, 224) (Q3)
+ │   │   AnyUp(guide, feats, output_size = (14r, 14r)) ──► pred_full (B, 768, T_tok, 14r, 14r)
+ │   └─ K = 2 crops (Q5): full_r[..., 16·oy : 16·oy+224, 16·ox : 16·ox+224]   native pixels, same box all frames
+ │        offsets (oy, ox) in output cells, 0 … 14·(r−1), per clip and per crop (Q6)
+ │        crop_k ──► teacher ──► gt_k (B, 768, T_tok, 14, 14)
+ └─ pred_k = pred_full[..., oy:oy+14, ox:ox+14]  vs  gt_k
+```
+
+One output cell = 16 px of `full_r` at every r (224·r / 14·r), so grid-aligned offsets make the slice exact. At r = 1 there is one crop position (0, 0), the crop equals `full_in`, and the input and target features are the same tensor: the identity check.
+
+### Losses (Q7, current cell 3 weights)
+
+- `loss_rec` = mean over the K crops of `cosine_mse_3d(pred_k, gt_k)` × `lambda_cos_mse`.
+- `loss_temp` = mean over the K crops of `temporal_dynamics_loss(pred_k, gt_k)` × λ(step) (λ from R1; unchanged warmup).
+- `loss_inp` = `input_consistency_loss(pred_full, feats)` × 0.1. It pools 14r → 14 and compares with the real input features (not a 7×7 blurred copy any more).
+- `loss_aug` (self-consistency, × 0.1): noise (0.05) on `full_in` → teacher → `gt_aug` (14×14, same grid as `feats`, so the T04 shared encoding and its assert still hold) → `decode(encoded, gt_aug)` vs `pred_full.detach()`.
+- Teacher passes per step: 1 (full) + K (crops) + 1 (aug) = **4**, against 3 now (crop_high, crop_low, aug). All under `no_grad`.
+
+### Code layout
+
+- **`anyup/data/training/crop_target.py`** (new; pure torch, no notebook globals):
+  - `sample_r(ratios, rng)` → int (Q2b).
+  - `sample_offsets(r, k, batch, rng, grid=14)` → LongTensor (B, K, 2), output cells, each in [0, grid·(r−1)].
+  - `center_offset(r, grid=14)` → `grid·(r−1)//2` (r = 4 → 21) for validation.
+  - `full_and_crops(clip, r, offsets, patch=16, grid=14)`: clip (B, 16, 3, S, S) → `full_in` (B, 16, 3, 224, 224), list of K crops (B, 16, 3, 224, 224). Resizes `S → 224·r` only when they differ (bilinear, antialias).
+  - `slice_pred(pred_full, offsets_k, grid=14)`: (B, C, T, 14r, 14r) → (B, C, T, 14, 14), per clip.
+  - `square_box(h, w, rng, center=False)` and `square_resize(frames, box, size)` for the loader (Q14).
+  - Checks with clear `ValueError` messages naming the function and the values: `S % 224 == 0`-style size checks, offset range and integer type, `pred_full` size = 14r, K ≥ 1. CPU-side only; no GPU memory.
+- **`anyup/data/training/video_folder.py`** (new): `VideoFolderDataset(root, t=16, stride, size, square="random"|"center")`. It globs `*.mp4` / `*.avi` / `*.mkv` / `*.webm`, decodes with PyAV like cell 9 (`sample_clip_indices`, `assemble_clip`), squares + resizes with `square_resize`, and normalizes with ImageNet mean/std. It returns `{"video": (16, 3, size, size), "path": str}`. Failed decodes are **counted and named** (not silent zero clips; A5's silent-failure note), via a counter the notebook prints.
+- **`Train_3D_full.ipynb`:**
+  - **Cell 3:** `train_mode: str = "synthetic_2x"` (default keeps R1/R2 unchanged); `crop_ratios: List[int] = [2, 3]`, `crop_k: int = 2`, `val_ratio: int = 4`, `crop_train_root: Optional[str] = None` (None → UCF-101 train split, as in the debug run, Q15), `val_r4_root: Optional[str] = None` (None → r = 4 validation skipped with a printed note, Q16). Compute-cost lines carry comments naming their dependants (`crop_ratios` → loaded size 672, output grid, VRAM; `crop_k` → teacher passes; `val_ratio` → validation frame size 896 and output 56²). Plus a commented "T06 debug run" block.
+  - **Cell 9:** `build_loader(..., frame_mode="synthetic_2x"|"crop_target")`. Synthetic mode keeps the 256-squash transform exactly. Crop mode loads 672 px squares. The synthetic validation (`loss/val_rec`) always uses synthetic mode, so it stays comparable to R1/R2 (Q16).
+  - **Cell 13:** `if cfg.train_mode == "crop_target": … else: <today's code, unchanged>`. Extra CPU-only logging: `train/r`, `loss/rec_r{r}`. After the synthetic validation, if `cfg.val_r4_root`: r = 4 validation on `VideoFolderDataset(square="center", size=896)`, the fixed centred window (`VAL_TOK0`, `VAL_N_TOK`), centre crop (21, 21) → `loss/val_r4`.
+  - Batch: one r per step; offsets per clip (B ≤ 2: a loop over the batch, no extra memory).
+
+### Memory (paper estimate; the OOM rule applies before each Colab run)
+
+| | Now, T = 8 (measured) | crop_target r = 3, T = 8 (train) | r = 4 validation, T = 8 (no grad) |
+|---|---|---|---|
+| Queries × keys | 784 × 196 | 7,056 × 784 | 12,544 × 784 |
+| Attention, 4 heads | 0.6 M | 22 M (≈ 44 MB bf16 / 88 MB fp32 per copy) | 39 M (≈ 80 / 160 MB per copy) |
+| Clip on GPU (B = 1, fp32) | 16·3·256² ≈ 13 MB | 16·3·672² ≈ 87 MB (+ the resized copies) | 16·3·896² ≈ 154 MB |
+| Peak reserved | **10.26 GiB** (D-031) | est. **+0.3–1.0 GiB → ≈ 10.6–11.3 GiB** | est. at or below the training peak |
+
+Estimated from the attention sizes (a few copies kept for backward, two decodes per step) and the clip tensors. The split of the 10.26 GiB was never measured, so this is uncertain. T4 = 14.6 GiB, so OOM risk is **low to medium**. Measured in the debug run (Step 5) before anything longer.
 
 ## Steps
 
-To be written after Q&A.
+0. Branch `feat/t06-crop-as-target` from `main` (Muaaz creates it, or tells me to). Fill the `Branch` field.
+1. `crop_target.py` + `tests/test_crop_target.py` (CPU). Report test counts and times.
+2. `video_folder.py` + `tests/test_video_folder.py` (CPU; tiny videos written with PyAV in a temp dir). Report counts.
+3. Notebook cells 3, 9, 12, 13 (crop_target branch + r = 4 validation; synthetic path unchanged). Check: notebook valid JSON, every edited cell parses, and the diff of the synthetic path is indentation only.
+4. Full local `pytest`: no new failures against 347 passed / 5 skipped / 3 `cv2` errors.
+5. **Colab debug run on UCF-101** (Q15), as a commented cell 3 block. OOM estimate shown and OK'd first.
+   - (a) Synthetic regression: 10 steps in `synthetic_2x` with seed 42, before and after the change (old notebook from `main`), same losses.
+   - (b) r = 1 identity: `crop_ratios = [1]`, about 200 steps at T = 2: `loss/rec` at step 0 and at the end.
+   - (c) Memory: `crop_ratios = [3]`, T = 8, about 30 steps, plus one r = 4 validation with `val_r4_root` = UCF test (upscaled; content doesn't matter for memory). Peak reserved per stage from the T05 monitor.
+6. Docs: task file, `plan.md` Task Index, DECISIONS (D-038 follow-up or new entry), `project_context.md` if a gotcha comes up.
 
 ## Tests / Regression Checks
 
-To be written after Q&A. Candidates:
-- The r = 1 identity check.
-- A sampler offset test: the slice of a known synthetic map equals the crop's map.
-- The VRAM measurement.
+- **Offset alignment (the key test):** a synthetic clip whose pixel values encode their 16-px block index, and a stand-in "teacher" = 16×16 average pooling. `slice_pred(pool(full_r → 14r grid), offsets)` must equal `pool(crop)` exactly, for r ∈ {1, 2, 3, 4} and random offsets.
+- r = 1: one crop position (0, 0); crop == `full_in` exactly.
+- Shapes: r = 2 → `full_r` 448, output grid 28; r = 3 → 672, 42; crops always 224.
+- `sample_offsets`: in range, integer, per-clip independent; seeded rng is reproducible. `sample_r`: both values occur, about 50/50 over 2,000 draws.
+- `center_offset(4) == 21`, `center_offset(3) == 14`, `center_offset(2) == 7`.
+- `square_box`: side = short side, inside the frame; `center=True` is deterministic; landscape and portrait.
+- Error paths: out-of-range offset, wrong `pred_full` size, `S` not a multiple of 224 → `ValueError` with the function name.
+- `VideoFolderDataset`: output shape and dtype; a corrupt file is counted and named, not returned as silent zeros.
+- Notebook: the synthetic path's diff is indentation only; Colab regression (Step 5a): equal losses for 10 steps.
+- Overhead of the new checks: timed on CPU in the tests (target < 1 ms per step).
 
 ## Done When
 
-To be written after Q&A.
+- All new tests pass; the full local `pytest` has no new failures.
+- The Colab debug run (Step 5) shows: (a) synthetic mode unchanged (the same 10 losses); (b) the r = 1 loss reported (start, end) and decreasing; (c) peak reserved at T = 8 / r = 3 and at r = 4 validation measured and under 13.5 GiB on a T4 (T04's margin).
+- Task file, Task Index and DECISIONS updated; nothing committed without "commit".
+- Not part of done: the real datasets (A5 / Q1 / Q8b), the quality check on high-res data, and R3 (after Munther agrees, Q12).
 
 ## Implementation Log
 
@@ -168,3 +246,7 @@ _Updated live during implementation. Per step: what changed, files touched, test
   - Added a Notes bullet pointing here.
   Status `todo`; Q&A not started.
 - **2026-12-02: run order set (D-036).** Discussed while starting T06's Q&A: R1 (T01 Step 6) → R2 (new data, 2× scheme) → R3 (this task's mode), one change per run, λ fixed after R1. "Depends on" updated. T06's Q&A (Q1–Q12 posted in chat on 2026-12-02, incl. the new benchmark ratio r = 4 from Munther's T12/T13) is paused while R1 is set up; no answers yet.
+- **2026-12-03: Q&A resumed (D-038).** "Read first" recap given again (still valid at `main` `f6b3527`: only cell 3 run name/paths changed since `aabe057`). The 8 draft questions above were replaced by the Q1–Q12 posted on 2026-12-02 (rebuilt from the session summary; Q11's text was not recorded). Muaaz answered Q1 (a), Q2 (c) r ∈ {2, 3}, Q3 (a) guide 224, Q4 (a) teacher 224, Q5 K = 2, Q6 (a) grid-aligned, all marked **provisional** at his request ("mark these decisions so if we want to change them later"). Follow-ups from Q2: added Q2b (r sampling); Q8's earlier recommendation (r = 4) no longer fits, to re-ask. Status todo → Q&A. No code; branch not created yet.
+- **2026-12-03: Q7–Q10, Q12 answered (D-038 follow-up), provisional.** Q7 all on (weights checked in `Train_3D_full.ipynb` cell 5: input 0.1, self 0.1, temporal 0.2 → R1's value); Q8 r = 4; Q9 (a); Q10 (a); Q12 start now, wait before a real run. Found: Q8 (r = 4) conflicts with Q2's 720p data (r = 4 needs ≥ 896 px), added Q8b. Still open: Q2b, Q8b, Q11.
+- **2026-12-03: Q2b, Q8b, Q11 answered; Q13–Q16 asked and answered** (all provisional). Q2b (a) uniform per step; Q8b (a) separate ≥ 1080p validation set; Q11 (a) neither. New questions from reading cells 3/9/11/12/13, `teacher.py` and `AnyUp.encode_image`: Q13 (a) resize 672 → 448 at r = 2; Q14 (a) random square + resize; Q15 (a) debug on UCF-101; Q16 (a) both validations. (Asked as "Q17" in chat; renumbered Q16 here, no gap.) Checked: `encode_image` pools the 224 guide to any output size (`adaptive_avg_pool3d`), so 28² / 42² / 56² outputs work. Found: the old `anyup/data/crop_sampler.py` crops coarse input features, not reused. Scope, Design, Steps, Tests, Done When written (draft); waiting for Muaaz's OK.
+- **2026-12-12: branch created (Step 0).** `feat/t06-crop-as-target` from `main` `f6b3527`, created and pushed at Muaaz's request so Munther can read the draft. Docs only (this file, `plan.md`, D-038); no code. The design still waits for Muaaz's OK.

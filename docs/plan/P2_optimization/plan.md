@@ -1,0 +1,36 @@
+# P2 — Optimization: Big Picture Plan
+
+## Where We Are
+
+- **Owner:** Monzir. Task IDs continue Monzir's global sequence (P1 ended at T13), so this plan starts at **T14**.
+- **Goal:** make AnyUp3D training faster and able to use higher resolution, on free hardware first (Kaggle 2 × T4, Colab T4), before paying for an A100. Inference efficiency (Exp 0) is the second goal.
+- **Started:** 2026-12-12, branch `optimization`.
+
+## What we know (2026-12-12, from the code and T04_training's measurements)
+
+- **Training precision:** bf16 autocast for the teacher and the student, fp32 weights, AdamW, `GradScaler` (not needed for bf16). Inference (Exp 0–3) runs fp32. The T4 has no bf16 tensor cores.
+- **Training geometry today:** guide 224² → target 14², input 7² (2× upsampling). Evaluation (Exp 3) is 28² → 112² with a 448 guide (4×). Real-world feature upsampling is mostly 4× (stride-4 decoders) or 14–16× (full image resolution).
+- **Where training memory goes:** the image half (`encode_image`: 3 encoders, per pixel, full guide resolution) is ≈ 99 % of the saved activations and is average-pooled down to the output grid afterwards. T=8, batch 1, T4: 10.05 GiB peak, 2.85 s/step (T04_training).
+- **When the target grid grows,** the cross-attention (full attention matrix built, because the weights are requested) and the LFU (128 × 768 channels at the input grid) become the large items.
+- **Weight quantization is not worth it:** 1.54 M parameters = 5.88 MB.
+
+## Direction (Monzir, 2026-12-12)
+
+- Raise the **target grid** first, with the input always half of it (2×); the guide only has to be bigger than the target and can shrink to fit memory.
+- Raise the batch where the frames allow it.
+- Use both Kaggle T4s.
+- Low → high resolution training on free GPUs first, high resolution on an A100 later.
+
+## Deferred (decided 2026-12-12: "doing this after the model is already out there running, so we can compare it with confidence")
+
+- fp16 / bf16 inference + per-GPU training precision (fp16 + `GradScaler` on a T4, bf16 on an A100).
+- Attention rewrite: per-head `scaled_dot_product_attention` instead of `nn.MultiheadAttention` with returned weights. Not to be written without explaining it to Monzir first.
+- Training at 4× (and 8–16×) ratios: belongs to the training change (crop-as-target, T06_training).
+
+## Task Index
+
+Status: `todo` → `Q&A` → `in progress` → `done` (or `blocked`).
+
+| ID | Task | Phase | Status | File |
+|---|---|---|---|---|
+| T14 | Training-step memory/time diagnosis on Kaggle 2 × T4: max target grid / guide / batch per memory method (normal, checkpointing, CPU / GPU-1 offload, teacher on GPU 1, DDP) | — | in progress (notebook ready; waiting for the Kaggle run) | `T14_training_step_memory_diagnosis.md` |
