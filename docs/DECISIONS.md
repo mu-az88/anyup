@@ -510,3 +510,11 @@ Entry format:
 - **Decision:** Monzir: treat AnyUp 2D as the best case and downgrade only where it does not fit. The baseline matches AnyUp 2D in resolutions and comparison sizes only: view 448, input 14×14, 4 crops → 14×14 GT, output 28×28, guide 224, self-consistency at 224×224, batch 4. Our augmentation and training settings are kept. When it does not fit, memory methods are tried first, then batch 4 → 2 → 1, then K 4 → 2 → 1, then resolution (self-consistency 224² → 112² → 56² → 28², then guide 224 → 112; that reading of "resolution" is to confirm). The settings beyond AnyUp 2D (r 3 / 4, guide 448, teacher 448) are tried only on top of what fits.
 - **Where:** `anyup/data/training/step_profiler.py` (`EXACT_2D`, `ladder`, `ladder_sweep`, `upgrade_sweep`), `tests/test_step_profiler.py`, `training/diagnostics/T14_step_memory_diag.ipynb`, `training/diagnostics/ddp_step.py`, T14 task file.
 - **Affects:** D-045 (T14's grid sweep over r / guide / teacher / K becomes the ladder + upgrades; the test values stay the same, the order and baseline change). T06_training Q2–Q5 / Q7 ("chosen from T14's numbers") unchanged.
+
+## D-047 — T14 result: train at AnyUp 2D resolutions with T = 4 and gradient checkpointing
+
+- **Date:** 2026-12-12
+- **Branch:** `optimization`
+- **Decision:** Monzir, from the T14 Kaggle run (2 × T4): keep every AnyUp 2D resolution (view 448, crops 224 → 14², output 28², guide 224, self-consistency at 224², teacher 224, r 2) and train with **T = 4 frames, gradient checkpointing, batch 2 per GPU, K = 4** (8.33 s/step, 8.5 GiB on a T4). T = 8 / 16 do not fit at these resolutions. This setup is for checking the loss and monitoring progress on Kaggle T4s; if nothing looks wrong, the real run moves to a paid GPU. All measured options are kept in `results/T14/kaggle_manual_20261212/README.md`.
+- **Where:** `results/T14/kaggle_manual_20261212/`, `docs/plan/P2_optimization/T14_training_step_memory_diagnosis.md`.
+- **Affects:** D-046 (the ladder's result: only the batch is downgraded, 4 → 2, with checkpointing). D-045 / T06_training Q2–Q5, Q7 (now answered: r 2, guide 224, teacher 224, K 4; the sc variant feat vs guide is still open). D-036 run order (R1 / R2 before T06) still not decided.

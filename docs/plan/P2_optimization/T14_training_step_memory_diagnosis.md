@@ -5,7 +5,7 @@
 | Task ID | T14 |
 | Plan | P2 Optimization (`plan.md`) |
 | Branch | `optimization` |
-| Status | in progress |
+| Status | done |
 | Depends on | T04_training (shared image encoding); T06_training's design (crop-as-target), now Monzir's |
 | Blocks | the choice of r / guide / T / batch / K / self-consistency variant / memory method for the next training run |
 
@@ -211,3 +211,22 @@ Teacher passes per step: 1 + K (+ 1 for `feat`). Offsets are on whole output cel
   - `test_offloader_budget_and_passthrough` now checks for a detached alias instead of the same object.
   - pytest 41 passed; DDP CPU check OK.
   - Next: Monzir commits and pushes, then run 2.
+- **2026-12-12, runs 2–3 never started; switched to manual runs.**
+  - Run 2 (version 2): Monzir cancelled it ("I think it lagged"). Status CANCEL_ACKNOWLEDGED, no output.
+  - Run 3 (version 3), pushed 17:20: still `QUEUED` at 17:29, while Monzir got a GPU in the Kaggle editor right away. So the queue for scheduled runs was slow, not the GPU pool. The CLI has no cancel command; I stopped the local polling script.
+  - Monzir now runs the notebook by hand in the Kaggle editor. If it is saved as a version ("Save & Run All"), `kaggle kernels output monzirhafez/t14-step-memory-diag` pulls it into `results/T14/`. If it is run interactively, Monzir downloads the zip from cell 7.
+- **2026-12-12, run 4 (manual, Kaggle editor, T4 ×2, commit `1d9a59a`): results in `results/T14/kaggle_manual_20261212/`** (from Monzir's zip: `sweep_results.csv` 501 rows, `table_chosen.csv`, `table_upgrades.csv`, `ddp_results.csv`, `summary.json`). Monzir also saved the executed notebook over `training/diagnostics/T14_step_memory_diag.ipynb`.
+  - **Leak fix works:** after an OOM, smaller rungs fit (normal 19 OK / 111 OOM, ckpt 24 / 54).
+  - **Exact AnyUp 2D (batch 4)** fits only with ckpt, T=2: 10.50 s/step, 7.6 GiB. Without ckpt, batch 4 never fits.
+  - **normal (fastest), sc=feat, first fitting rung per T:** T=2 b2 K4 sc224: 4.64 s, 12.9 GiB · T=4 b1 K2 sc224: 3.57 s, 13.5 GiB · T=8 b1 K4 sc28: 3.55 s, 11.2 GiB · T=16 b1 K4 sc28 guide112: 2.99 s, 8.2 GiB.
+  - **ckpt, sc=feat:** T=2 b4 sc224: 10.50 s · T=4 b2 sc224: 8.33 s · T=8 b2 sc112: 12.88 s · T=16 b1 sc56: 11.85 s. That is 2.3–4× slower per step than normal; it keeps a larger sc size and batch.
+  - **teacher_gpu1:** ≈ same speed as normal, ≤ 0.5 GiB saved; changes one rung (feat T=4: K 2→4). **gpu1_offload:** 1.5–2× slower than normal and lower clips/s than ckpt.
+  - **cpu_offload: no data.** Every rung (even b1 K1 sc28 guide112) returned RAM_BUDGET within 0.4–4 s; the first rung (b4) took 18.5 s. gpu1_offload rows show the process at 25.8 GiB host RSS (of 31.3). Likely cause (not yet verified): the first rung filled PyTorch's pinned host-memory cache, which is never given back, so `available` stayed under the 4 GiB reserve for all later rungs.
+  - **Upgrades:** r3 and r4 cost ≤ 1.7 GiB and no time, except at the edge for normal (guide T=4 r3/r4, guide T=16 r3/r4, feat T=4 r4 OOM). guide448 and teacher448 OOM for every config, ckpt included. Note: ckpt feat T=16 r4 is faster (6.76 s) because out grid 56 = sc 56, so it uses the cheap shared sc path, which is not a like-for-like comparison.
+  - **Time split (normal T=2 b2):** teacher 1.82 s of 4.64 (39 %), backward 1.64 s, sc pass 0.55 s.
+  - **DDP (2 GPUs):** step time +3–4 % vs one GPU (T=16 feat: 3.07 vs 2.99 s), so total throughput ≈ 2×.
+- **2026-12-12, close-out (Monzir: "lets go with the frames = 4 with checkpoints").**
+  - **Result:** the next training run uses AnyUp 2D's resolutions (view 448, crops 224 → 14², output 28², guide 224, sc 224², teacher 224, r 2), **T = 4, gradient checkpointing, batch 2 per GPU, K = 4**: 8.33 s/step, 8.5 GiB on a T4 (sc = feat; sc = guide 7.93 s). Purpose: check the loss and monitor progress on Kaggle T4s; if nothing looks wrong, move to a paid GPU for the real run. D-047.
+  - Table of all options kept in `results/T14/kaggle_manual_20261212/README.md`, to change course later.
+  - Not measured, closed without: DDP for ckpt T = 4, and CPU offload (no data, profiler pinned-memory bug likely). S25.
+  - Still open (for the training task, not T14): self-consistency variant feat vs guide; what happens to the executed notebook saved over `training/diagnostics/T14_step_memory_diag.ipynb`.
