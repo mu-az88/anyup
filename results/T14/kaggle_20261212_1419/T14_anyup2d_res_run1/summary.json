@@ -1,0 +1,120 @@
+{
+ "env": {
+  "platform": "kaggle",
+  "git_commit": "e46041e",
+  "branch": "optimization",
+  "python": "3.13.16",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "transformers": "5.20.2",
+  "gpus": [
+   {
+    "name": "Tesla T4",
+    "gib": 14.56
+   },
+   {
+    "name": "Tesla T4",
+    "gib": 14.56
+   }
+  ],
+  "cpu_count": 4,
+  "ram_gib": 31.3,
+  "config": {
+   "EXACT_2D": {
+    "teacher_px": 224,
+    "r": 2,
+    "guide": 224,
+    "sc_out": 224,
+    "batch": 4,
+    "K": 4
+   },
+   "LADDER_BK": [
+    [
+     4,
+     4
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     1,
+     4
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "UPGRADES": {
+    "r3": {
+     "r": 3
+    },
+    "r4": {
+     "r": 4
+    },
+    "guide448": {
+     "guide": 448
+    },
+    "teacher448": {
+     "teacher_px": 448
+    }
+   },
+   "FRAMES": [
+    2,
+    4,
+    8,
+    16
+   ],
+   "SC_VARIANTS": [
+    "feat",
+    "guide"
+   ],
+   "SC_OUTS": [
+    224,
+    112,
+    56
+   ],
+   "LOW_GUIDE": 112,
+   "METHODS": [
+    "normal",
+    "ckpt",
+    "teacher_gpu1",
+    "ckpt_teacher_gpu1",
+    "cpu_offload",
+    "gpu1_offload"
+   ],
+   "UPGRADE_METHODS": [
+    "normal",
+    "ckpt"
+   ],
+   "WARMUP": 2,
+   "TIMED": 5,
+   "RAM_BUDGET_GIB": 20.0,
+   "RAM_RESERVE_GIB": 4.0,
+   "OFFLOAD_MIN_MB": 1,
+   "SEED": 0,
+   "MODEL_KWARGS": {
+    "input_dim": 3,
+    "qk_dim": 128,
+    "num_heads": 4,
+    "window_ratio": 0.1,
+    "kernel_size_lfu": 5,
+    "t_k": 3,
+    "window_t": 3
+   },
+   "LAMBDAS": {
+    "rec": 1.0,
+    "inp": 0.1,
+    "sc": 0.1,
+    "temporal": 0.2
+   },
+   "amp": "bfloat16"
+  },
+  "teacher_attn": "sdpa"
+ }
+}

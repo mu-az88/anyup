@@ -34,6 +34,7 @@ the GPUs, which costs a little time but makes the per-phase numbers exact.
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import gc
 import math
@@ -270,7 +271,8 @@ class Offloader:
     def pack(self, t):
         nb = t.numel() * t.element_size()
         if t.device.type != "cuda" or nb < self.min_bytes:
-            return t
+            return t.detach()      # not t: a tensor kept as-is closes a cycle through its own grad_fn, which only
+                                   # backward() breaks, so a step that dies before backward (OOM) would leak its graph
         if self.target == "cpu":
             if self.bytes + nb > self.budget:
                 raise RamBudgetExceeded(f"offload would pass the {self.budget / GIB:.1f} GiB budget")
@@ -391,8 +393,9 @@ class StepRunner:
                 sc_fn = lambda: ("feat", win(teacher(full_in + AUG_NOISE * torch.randn_like(full_in))))
             else:
                 sc_fn = lambda: ("guide", photometric_augment(guide))
-            ctx = offloader.hooks() if offloader is not None else torch.autograd.graph.saved_tensors_hooks(
-                lambda t: t, lambda t: t)
+            # no identity saved_tensors_hooks here: they leak the whole graph when a step dies before backward (OOM),
+            # and every later config then OOMs too (Kaggle run 1, 2026-12-12)
+            ctx = offloader.hooks() if offloader is not None else contextlib.nullcontext()
             with ctx:
                 pred, pred_sc, sc_target = student(guide, feats, (cfg.out_grid,) * 2, sc_fn=sc_fn,
                                                    sc_out=(cfg.sc_out,) * 2, tick=meter.tick)

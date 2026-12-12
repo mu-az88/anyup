@@ -131,12 +131,14 @@ def test_checkpointing_saves_less():
 def test_offloader_budget_and_passthrough():
     off = sp.Offloader("cpu", min_bytes=10, ram_budget_gib=0.0)
     cpu_t = torch.zeros(100)
-    assert off.pack(cpu_t) is cpu_t                                   # CPU tensors are never moved
+    packed = off.pack(cpu_t)                                          # CPU tensors are never moved: a detached alias
+    assert packed.data_ptr() == cpu_t.data_ptr() and packed.grad_fn is None
     fake = SimpleNamespace(numel=lambda: 1000, element_size=lambda: 4, device=SimpleNamespace(type="cuda"))
     with pytest.raises(sp.RamBudgetExceeded):
         off.pack(fake)
     small = SimpleNamespace(numel=lambda: 1, element_size=lambda: 4, device=SimpleNamespace(type="cuda"))
-    assert off.pack(small) is small                                   # below min_bytes: stays
+    small.detach = lambda: small
+    assert off.pack(small) is small                                   # below min_bytes: stays (detached alias)
     assert off.unpack(cpu_t) is cpu_t
 
 
@@ -185,3 +187,42 @@ def test_ladder_prunes_larger_T(tmp_path):
     rows = sp.ladder_sweep(never, ["normal"], ["feat"], [2, 4], tmp_path / "r.csv", log=lambda *_: None)
     assert all(c.T == 2 for c in calls) and len(calls) == len(sp.ladder(28))
     assert [r["status"] for r in rows if int(r["T"]) == 4] == [sp.PRUNED]
+
+
+def _live_elements():
+    import gc
+    gc.collect()
+    return sum(o.numel() for o in gc.get_objects() if torch.is_tensor(o))
+
+
+@pytest.mark.parametrize("method", ["normal", "cpu_offload"])
+def test_oom_mid_step_frees_the_graph(teacher, method, monkeypatch):
+    """Kaggle run 1: after one OOM every later config OOMed, because the failed step's graph stayed alive."""
+    run = sp.StepRunner(teacher, dev0="cpu", dev1=None, seed=0)
+    cfg = sp.StepConfig(method, 32, "feat", 4, 2, 16, 4, 2, 2)
+    assert run.run_config(cfg, 1, 1)["status"] == sp.OK
+    base = _live_elements()
+    orig, calls = sp.cosine_mse_3d, []
+
+    def oom_on_third(*a):                                              # dies after the forward, before backward
+        calls.append(1)
+        if len(calls) > 2:
+            raise torch.cuda.OutOfMemoryError("CUDA out of memory. GPU 0")
+        return orig(*a)
+    monkeypatch.setattr(sp, "cosine_mse_3d", oom_on_third)
+    assert run.run_config(cfg, 1, 1)["status"] == sp.OOM
+    assert _live_elements() - base == 0
+
+
+def test_offloader_hooks_same_grads():
+    torch.manual_seed(0)
+    x = torch.randn(4, 8, requires_grad=True)
+    w = torch.randn(8, 8, requires_grad=True)
+    f = lambda: (torch.nn.functional.silu(x @ w).exp() * x.sum()).sum()
+    f().backward()
+    g0 = (x.grad.clone(), w.grad.clone())
+    x.grad = w.grad = None
+    with sp.Offloader("cpu").hooks():
+        y = f()
+    y.backward()
+    assert torch.equal(x.grad, g0[0]) and torch.equal(w.grad, g0[1])

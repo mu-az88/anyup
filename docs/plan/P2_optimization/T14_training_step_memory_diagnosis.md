@@ -181,3 +181,33 @@ Teacher passes per step: 1 + K (+ 1 for `feat`). Offsets are on whole output cel
   - Checkpointing equality also holds on the 2D self-consistency path (both variants).
   - DDP on CPU OK with `--sc-out 8`.
   - Notebook dry run on a fake memory model: 270 configs run; the ladder downgrades in the agreed order, prunes and resumes; the upgrades and tables print.
+- **2026-12-12, results via the Kaggle API (Monzir: "Kaggle API, pull locally").**
+  - New: `training/diagnostics/KAGGLE.md` (setup, run, pull, resume) and `kernel-metadata.json` (username placeholder `KAGGLE_USERNAME`).
+  - The notebook intro's run line now says Save Version + `kaggle kernels output`.
+  - Not verified: whether `kaggle kernels push` selects T4 ×2 (check in the UI).
+- **2026-12-12, push from this machine (Monzir).**
+  - New: `training/diagnostics/kaggle_run.sh`. It pushes the notebook with `--accelerator NvidiaTeslaT4` (T4 ×2, per `kaggle kernels push --help`, CLI 2.2.5), polls every 5 min, and downloads the output into `results/T14/kaggle_<time>/`.
+  - `kernel-metadata.json` is no longer a repo file: the script writes it with the user's Kaggle username.
+  - `KAGGLE.md` rewritten for this flow.
+  - Checked: script syntax only. Not run yet: no Kaggle token on this machine.
+- **2026-12-12, run 1 launched from this machine.**
+  - `kaggle_run.sh` pushed version 1 of `monzirhafez/t14-step-memory-diag` (private, T4 ×2).
+  - Outputs will download to `results/T14/kaggle_<time>/`.
+  - Monzir: the results are committed to the repo (`results/T14/` stays tracked, not gitignored).
+- **2026-12-12, Kaggle run 1 failed (invalid results).**
+  - The smoke step ran OK: normal, sc `feat`, sc 224², batch 1, T=2, K=4 → **6.77 GiB peak, 2.47 s/step** (teacher 0.90 s, backward 0.98 s).
+  - The first ladder rung (batch 4) went OOM correctly.
+  - Every later rung then went OOM too, down to batch 1 and K=1: the failed step's autograd graph was never freed.
+  - The kernel finally crashed with an OOM while moving the teacher (14.38 GiB still allocated on GPU 0). Status ERROR.
+  - Files: `results/T14/kaggle_20261212_1419/`. The rows in `sweep_results.csv` after the first one are **not valid**.
+  - Cause, reproduced on CPU with a faked OOM after the forward: 20.3 M tensor values stayed alive, and the extra objects were the graph's activations plus copies of the weights.
+    - The identity `saved_tensors_hooks(lambda t: t, …)` used for the non-offload methods keeps each saved tensor as a Python object inside its own graph.
+    - That cycle passes through C++, so Python's gc cannot see it; only `backward()` breaks it.
+  - Fix:
+    - no hooks for the non-offload methods (`contextlib.nullcontext()`);
+    - `Offloader.pack` returns `t.detach()` for the tensors it keeps.
+  - After the fix the faked OOM leaks 0 values.
+  - New tests: `test_oom_mid_step_frees_the_graph` (normal and cpu_offload) and `test_offloader_hooks_same_grads` (bit-identical grads).
+  - `test_offloader_budget_and_passthrough` now checks for a detached alias instead of the same object.
+  - pytest 41 passed; DDP CPU check OK.
+  - Next: Monzir commits and pushes, then run 2.
