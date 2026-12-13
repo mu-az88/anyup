@@ -47,3 +47,6 @@ multirun/
 runs/
 
 # Model checkpoints
+
+# T15 run checkpoints: kept locally, not in git (Monzir, 2026-12-13)
+results/T15/**/*.pth
