@@ -127,7 +127,7 @@ def test_resume_is_exact(videos, tmp_path):
 
 def test_ddp_two_processes_cpu(videos, tmp_path):
     """torchrun, 2 processes, gloo, tiny teacher: trains, the per-checkpoint weight checksums agree."""
-    cfg = _cfg(videos, tmp_path, sc="guide")
+    cfg = _cfg(videos, tmp_path, sc="guide", num_workers=2)               # real worker processes, as on Kaggle
     p = tmp_path / "cfg_in.json"
     p.write_text(json.dumps(asdict(cfg)))
     env = dict(os.environ, OMP_NUM_THREADS="1")

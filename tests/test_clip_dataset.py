@@ -221,3 +221,24 @@ def test_ddp_shares_do_not_overlap(tmp_path):
                                 ddp=(rank, 2), epoch=0)
         got.append({(n, s) for b in dl for n, s in zip(b["name"], b["start"])})
     assert len(got[0]) == len(got[1]) == 4 and not got[0] & got[1]
+
+
+def test_workers_do_not_freeze_after_a_decode_in_this_process(tmp_path):
+    """T15: with fork workers this hung forever (decode here, then in a worker). Own process with fork as the
+    default (Python < 3.14, Kaggle) and a timeout, so a regression fails instead of hanging."""
+    import subprocess
+    import sys
+    write_video(tmp_path / "a.mp4", frames(32))
+    script = tmp_path / "s.py"
+    script.write_text(f"""
+import multiprocessing as mp, sys
+sys.path.insert(0, {sys.path[0]!r}); sys.path.insert(0, ".")
+from anyup.data.training.clip_dataset import build_chunk_loader
+if __name__ == "__main__":
+    mp.set_start_method("fork", force=True)
+    dl = build_chunk_loader({str(tmp_path)!r}, ["a.mp4"], batch_size=1, source_size=32, num_workers=1, pin_memory=False)
+    assert dl.dataset[0]["video"] is not None
+    print("batches", sum(b["video"] is not None for b in dl))
+""")
+    r = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and "batches 2" in r.stdout, r.stderr[-2000:]

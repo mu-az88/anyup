@@ -192,7 +192,7 @@ def _loader(cfg, names, train, epoch, rank, world, skip=0, guide_aug=None):
     video (O4), fixed windows / crops / augmentation-free, this rank's share."""
     from torch.utils.data import DataLoader, RandomSampler
     from torch.utils.data.distributed import DistributedSampler
-    from anyup.data.training.clip_dataset import InterChunkDataset, _seed_worker, collate_chunks
+    from anyup.data.training.clip_dataset import InterChunkDataset, _seed_worker, collate_chunks, worker_context
     root = Path(cfg.data_root)
     ds = InterChunkDataset([root / n for n in names], chunk=16, data_fps=cfg.data_fps, source_size=cfg.view_px,
                            train=train, flip=cfg.flip and train, student_T=cfg.T,
@@ -210,6 +210,7 @@ def _loader(cfg, names, train, epoch, rank, world, skip=0, guide_aug=None):
         base = range(len(ds))
     sampler = _SkipSampler(list(base), skip * bs)
     return DataLoader(ds, batch_size=bs, sampler=sampler, drop_last=train, num_workers=cfg.num_workers,
+                      multiprocessing_context=worker_context(cfg.num_workers),
                       pin_memory=torch.cuda.is_available(), collate_fn=collate_chunks, worker_init_fn=_seed_worker,
                       persistent_workers=False)
 

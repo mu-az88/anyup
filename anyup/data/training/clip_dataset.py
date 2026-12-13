@@ -178,6 +178,13 @@ def _seed_worker(worker_id):
     random.seed(torch.initial_seed() % 2**32)
 
 
+def worker_context(num_workers):
+    """DataLoader worker start method: forkserver, not fork (Linux default before Python 3.14, so on Kaggle / Colab).
+    A process that has already decoded a video itself (PyAV) and then forks workers leaves them frozen in their
+    first decode, with no error (T15, 2026-12-13). Costs ≈ 1 s more per loader start. None without workers."""
+    return "forkserver" if num_workers > 0 else None
+
+
 def inter4k_split(root, seed=0, ratios=(0.8, 0.1, 0.1)) -> dict:
     """Seeded 80/10/10 split of the .mp4 files under `root` (Q14) → {"train": [...], "val": [...], "test": [...]}
     of file names. Deterministic: same names + seed → same split."""
@@ -207,5 +214,5 @@ def build_chunk_loader(root, names, batch_size, chunk=16, data_fps=30, source_si
         sampler.set_epoch(epoch)
     return DataLoader(ds, batch_size=batch_size,                  # batch_size = chunks per step (per GPU with DDP)
                       shuffle=train and sampler is None, sampler=sampler, generator=g, drop_last=train,
-                      num_workers=num_workers,
+                      num_workers=num_workers, multiprocessing_context=worker_context(num_workers),
                       pin_memory=pin_memory, collate_fn=collate_chunks, worker_init_fn=_seed_worker)
