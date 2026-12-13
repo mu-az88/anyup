@@ -167,3 +167,57 @@ def test_loader_with_workers_is_deterministic(tmp_path):
 
     a = run(0)
     assert len(a) == 6 and a == run(0) and a != run(1)
+
+
+# ── T15: student windows + guide augmentation + DDP shares ────────────────────
+
+def test_window_options_off_by_default(vid):
+    ds = InterChunkDataset([vid], source_size=S)
+    assert set(ds[0]) == {"video", "name", "start"}                       # Train_3D_full.ipynb items unchanged
+
+
+def test_windows_tubelet_aligned_and_distinct(vid):
+    random.seed(0)
+    ds = InterChunkDataset([vid], source_size=S, student_T=4, windows=2)
+    for i in range(len(ds)):
+        for _ in range(5):
+            f0 = ds[i]["win_f0"].tolist()
+            assert len(f0) == 2 and f0 == sorted(set(f0))
+            assert all(f % 2 == 0 and 0 <= f <= 12 for f in f0)
+    val = InterChunkDataset([vid], source_size=S, student_T=4, windows=1, train=False)
+    assert val[0]["win_f0"].tolist() == [0]
+    with pytest.raises(ValueError, match="do not fit"):
+        InterChunkDataset([vid], source_size=S, student_T=4, windows=8)
+
+
+def test_guide_aug_window_frames_and_collate(vid):
+    pytest.importorskip("torchvision")
+    from anyup.data.training.crop_step import augment_guide_frames
+    ident = lambda x: x.float() / 255                                       # no change: checks frame choice + resize
+    ds = InterChunkDataset([vid], source_size=S, student_T=4, windows=2, guide_aug=ident, guide_px=16)
+    random.seed(1)
+    it = ds[0]
+    assert it["aug_guide"].shape == (2, 4, 3, 16, 16)
+    for w, f in enumerate(it["win_f0"].tolist()):
+        exp = augment_guide_frames(unnorm(it["video"][f:f + 4]), ident, 16)
+        assert torch.allclose(it["aug_guide"][w], exp, atol=0.02)          # same frames as the window (uint8 rounding)
+    b = collate_chunks([it, it])
+    assert b["win_f0"].shape == (2, 2) and b["aug_guide"].shape == (2, 2, 4, 3, 16, 16)
+
+
+def test_first_chunk_only(tmp_path):
+    write_video(tmp_path / "a.mp4", frames(48))                            # 3 chunks
+    assert len(InterChunkDataset([tmp_path / "a.mp4"], source_size=S)) == 3
+    assert [it[1][0] for it in InterChunkDataset([tmp_path / "a.mp4"], source_size=S, max_chunks_per_video=1).items] == [0]
+
+
+def test_ddp_shares_do_not_overlap(tmp_path):
+    for i in range(4):
+        write_video(tmp_path / f"{i}.mp4", frames(32))                   # 8 chunks
+    names = [f"{i}.mp4" for i in range(4)]
+    got = []
+    for rank in (0, 1):
+        dl = build_chunk_loader(tmp_path, names, batch_size=2, source_size=S, num_workers=0, pin_memory=False,
+                                ddp=(rank, 2), epoch=0)
+        got.append({(n, s) for b in dl for n, s in zip(b["name"], b["start"])})
+    assert len(got[0]) == len(got[1]) == 4 and not got[0] & got[1]

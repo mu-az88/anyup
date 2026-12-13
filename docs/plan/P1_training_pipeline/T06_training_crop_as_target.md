@@ -5,9 +5,11 @@
 | Task ID | T06_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `feat/t06-crop-as-target` (from `main` `f6b3527`) |
-| Status | review what Monzir did (Monzir took the task over, 2026-12-12, D-045; settings come from T14) |
+| Status | implemented by Monzir's T15 (`docs/plan/P2_optimization/T15_crop_training_notebook.md`, D-048); closed when T15 is done. Muaaz: review what Monzir did |
 | Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. D-036 (2026-12-02): one change per run; the real T06 run is R3, after R1 (T01 Step 6) and R2 (new data, 2× scheme, also the ablation baseline). Implementing and testing T06 needs neither. |
 | Blocks | — |
+
+> **2026-12-12: implemented by T15 (D-048).** T14 fixed the settings (D-047: AnyUp 2D resolutions, T = 4, gradient checkpointing, batch 2 per GPU, K = 4). T15 builds the training: `anyup/data/training/crop_step.py` + `crop_train.py`, `training/train_crop.py` (DDP), `training/Train_3D_crop.ipynb` (Kaggle). Self-consistency `guide` with AnyUp 2D's augmentation list. This task closes when T15 is done.
 
 > **2026-12-12: Monzir took this task over (D-045).** He confirmed the crop-as-target scheme (AnyUp 2D) and changed Q2–Q5 and Q7 below: the values are now chosen from the measured limits of `docs/plan/P2_optimization/T14_training_step_memory_diagnosis.md`. Muaaz: review what Monzir did.
 

@@ -209,7 +209,7 @@ def test_oom_mid_step_frees_the_graph(teacher, method, monkeypatch):
         if len(calls) > 2:
             raise torch.cuda.OutOfMemoryError("CUDA out of memory. GPU 0")
         return orig(*a)
-    monkeypatch.setattr(sp, "cosine_mse_3d", oom_on_third)
+    monkeypatch.setattr(sp.crop_step, "cosine_mse_3d", oom_on_third)   # T15: the loss lives in crop_step
     assert run.run_config(cfg, 1, 1)["status"] == sp.OOM
     assert _live_elements() - base == 0
 

@@ -47,22 +47,17 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import psutil
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from torch.utils.checkpoint import checkpoint
 
-from anyup.backbones import interpolate_videomae_pos
-from anyup.data.training.temporal_dynamics_loss import temporal_dynamics_loss
-from anyup.loss import Cosine_MSE
+from anyup.data.training import crop_step
+# T15: the step code moved to crop_step.py (shared with training/train_crop.py); re-exported under the T14 names
+from anyup.data.training.crop_step import (AUG_NOISE, LAMBDAS, MODEL_KWARGS, SC_VARIANTS, StudentStep, Teacher,  # noqa: F401
+                                           _Ckpt, _resize_frames, apply_checkpointing, cosine_mse_3d, cut_crops,
+                                           input_consistency_loss, sample_offsets, slice_pred)
 from anyup.model import AnyUp
 
 GIB = 1024 ** 3
 
-# Same model as Train_3D_full.ipynb cell 3 / 13 (cfg defaults).
-MODEL_KWARGS = dict(input_dim=3, qk_dim=128, num_heads=4, window_ratio=0.1, kernel_size_lfu=5, t_k=3, window_t=3)
-# Full lambdas (cell 3), temporal lambda after its warm-up: the heaviest step training ever runs.
-LAMBDAS = dict(rec=1.0, inp=0.1, sc=0.1, temporal=0.2)
-AUG_NOISE = 0.05            # sc="feat": view + 0.05 * randn (cell 25)
+# MODEL_KWARGS / LAMBDAS (full temporal lambda: the heaviest step training ever runs) live in crop_step.py.
 LR, WEIGHT_DECAY, GRAD_CLIP = 2e-4, 1e-4, 1.0   # cell 3 values; they do not change memory or time
 
 METHODS = {   # name -> (checkpointing, offload target, teacher on GPU 1)
@@ -73,7 +68,6 @@ METHODS = {   # name -> (checkpointing, offload target, teacher on GPU 1)
     "teacher_gpu1":      (False, None,   True),
     "ckpt_teacher_gpu1": (True,  None,   True),
 }
-SC_VARIANTS = ("feat", "guide")
 OK, OOM, RAM_BUDGET, SKIP_NO_GPU1, PRUNED, ERROR = "OK", "OOM", "RAM_BUDGET", "SKIP_NO_GPU1", "PRUNED", "ERROR"
 PHASES = ("teacher", "encode", "decode_main", "sc_prep", "sc_pass", "loss", "backward", "optim")
 FWD_PHASES = ("encode", "decode_main", "sc_prep", "sc_pass", "loss")
@@ -111,61 +105,6 @@ class RamBudgetExceeded(RuntimeError):
     pass
 
 
-# ── losses: copied from Train_3D_full.ipynb cell 15 (training defines them in the notebook) ──────────
-_criterion = Cosine_MSE()
-
-
-def cosine_mse_3d(pred, target):
-    B, C, T, H, W = pred.shape
-    return _criterion(pred.reshape(B, C, T * H, W), target.reshape(B, C, T * H, W))["total"]
-
-
-def input_consistency_loss(pred, guidance):
-    B, C, T, H, W = pred.shape
-    _, _, _, Hg, Wg = guidance.shape
-    pred_flat = pred.permute(0, 2, 1, 3, 4).reshape(B * T, C, H, W)                    # (B*T, C, H, W)
-    pred_coarse = F.adaptive_avg_pool2d(pred_flat, (Hg, Wg)).view(B, T, C, Hg, Wg).permute(0, 2, 1, 3, 4)
-    return cosine_mse_3d(pred_coarse, guidance)                                         # (B, C, T, Hg, Wg)
-
-
-# ── crop geometry (pure torch; the training code can reuse it) ───────────────────────────────────────
-def sample_offsets(K: int, batch: int, grid: int, r: int, gen: torch.Generator) -> torch.Tensor:
-    """(K, B, 2) crop offsets (row, col) in output cells, each in [0, grid * (r - 1)]."""
-    return torch.randint(0, grid * (r - 1) + 1, (K, batch, 2), generator=gen)
-
-
-def cut_crops(view: torch.Tensor, offsets_k: torch.Tensor, crop_px: int, cell_px: int = 16) -> torch.Tensor:
-    """view (B, F, 3, S, S), offsets_k (B, 2) in cells -> native-pixel crops (B, F, 3, crop_px, crop_px)."""
-    S = view.shape[-1]
-    out = []
-    for b, (oy, ox) in enumerate(offsets_k.tolist()):
-        y, x = oy * cell_px, ox * cell_px
-        if not (0 <= y and y + crop_px <= S and 0 <= x and x + crop_px <= S):
-            raise ValueError(f"cut_crops: offset ({oy}, {ox}) cells puts a {crop_px} px crop outside the {S} px view")
-        out.append(view[b, :, :, y:y + crop_px, x:x + crop_px])
-    return torch.stack(out)
-
-
-def slice_pred(pred: torch.Tensor, offsets_k: torch.Tensor, grid: int) -> torch.Tensor:
-    """pred (B, C, t, G_out, G_out), offsets_k (B, 2) -> (B, C, t, grid, grid): the window of each crop."""
-    G_out = pred.shape[-1]
-    out = []
-    for b, (oy, ox) in enumerate(offsets_k.tolist()):
-        if not (0 <= oy <= G_out - grid and 0 <= ox <= G_out - grid):
-            raise ValueError(f"slice_pred: offset ({oy}, {ox}) outside a {G_out} output grid (window {grid})")
-        out.append(pred[b, :, :, oy:oy + grid, ox:ox + grid])
-    return torch.stack(out)
-
-
-def _resize_frames(x: torch.Tensor, size: int) -> torch.Tensor:
-    """(B, F, 3, S, S) -> (B, F, 3, size, size), bilinear + antialias (as AnyUp 2D's resize)."""
-    B, Fr, C, S, _ = x.shape
-    if S == size:
-        return x
-    return F.interpolate(x.reshape(B * Fr, C, S, S), size=(size, size), mode="bilinear", align_corners=False,
-                         antialias=True).view(B, Fr, C, size, size)
-
-
 def photometric_augment(guide: torch.Tensor, gen: Optional[torch.Generator] = None) -> torch.Tensor:
     """sc="guide": per-clip brightness / contrast change + pixel noise on (B, 3, T, G, G), no grad. Stands in for
     AnyUp 2D's colour / blur / JPEG list (same memory and time class: element-wise, no gradient)."""
@@ -176,86 +115,6 @@ def photometric_augment(guide: torch.Tensor, gen: Optional[torch.Generator] = No
         mean = guide.mean(dim=(1, 2, 3, 4), keepdim=True)
         out = (guide - mean) * (1 + 0.4 * u()) + mean + 0.4 * u()
         return out + 0.03 * torch.randn(guide.shape, device=guide.device, generator=gen)
-
-
-# ── teacher ───────────────────────────────────────────────────────────────────────────────────────────
-# ── teacher ───────────────────────────────────────────────────────────────────────────────────────────
-class Teacher:
-    """Frozen VideoMAE at any grid: position table resized from the native one (as anyup.backbones, T12)."""
-
-    def __init__(self, model, device):
-        self.model = model.eval().requires_grad_(False).to(device)
-        c = model.config
-        self.patch, self.tubelet, self.frames, self.dim = c.patch_size, c.tubelet_size, c.num_frames, c.hidden_size
-        self.native_grid = c.image_size // c.patch_size                                 # 14 for videomae-base
-        self.native_table = model.embeddings.position_embeddings.detach().clone()       # (1, t*14*14, C), CPU
-        self.attn_impl = getattr(c, "_attn_implementation", "?")
-        self.device, self.grid = torch.device(device), self.native_grid
-
-    @classmethod
-    def from_pretrained(cls, model_id="MCG-NJU/videomae-base", device="cuda"):
-        from transformers import VideoMAEModel
-        try:
-            m = VideoMAEModel.from_pretrained(model_id, attn_implementation="sdpa")    # O(tokens) attention memory
-        except (ValueError, ImportError):
-            m = VideoMAEModel.from_pretrained(model_id)
-        return cls(m, device)
-
-    def to(self, device):
-        device = torch.device(device)
-        if device != self.device:
-            self.model.to(device)
-            emb = self.model.embeddings                                                 # plain attribute, not moved by .to()
-            emb.position_embeddings = emb.position_embeddings.to(device)
-            self.device = device
-        return self
-
-    def set_grid(self, grid: int):
-        """Feature grid side; the teacher then expects grid * patch px."""
-        if grid != self.grid:
-            t_tok = self.frames // self.tubelet
-            emb = self.model.embeddings
-            emb.position_embeddings = interpolate_videomae_pos(
-                self.native_table, t_tok, (self.native_grid,) * 2, (grid,) * 2).to(self.device)
-            emb.patch_embeddings.image_size = (grid * self.patch,) * 2                  # HF checks the input size
-            self.grid = grid
-        return self
-
-    @torch.no_grad()
-    def __call__(self, video):
-        """video (B, frames, 3, H, W) -> (B, C, frames // tubelet, grid, grid); H, W resized to grid * patch."""
-        B, T, C, H, W = video.shape
-        if T != self.frames:
-            raise ValueError(f"Teacher: needs {self.frames} frames, got {T}")
-        px = self.grid * self.patch
-        if (H, W) != (px, px):
-            video = F.interpolate(video.reshape(B * T, C, H, W), size=(px, px), mode="bilinear",
-                                  align_corners=False).view(B, T, C, px, px)
-        out = self.model(pixel_values=video).last_hidden_state                         # (B, t*g*g, C)
-        return out.reshape(B, T // self.tubelet, self.grid, self.grid, self.dim).permute(0, 4, 1, 2, 3).contiguous()
-
-
-# ── memory methods ────────────────────────────────────────────────────────────────────────────────────
-class _Ckpt(nn.Module):
-    """Runs the wrapped module under non-reentrant activation checkpointing (inputs kept, rest recomputed)."""
-
-    def __init__(self, m):
-        super().__init__()
-        self.m = m
-
-    def forward(self, *args, **kwargs):
-        return checkpoint(self.m, *args, use_reentrant=False, **kwargs)
-
-
-def apply_checkpointing(anyup: AnyUp) -> AnyUp:
-    """Each layer of the 5 encoders and the cross-attention block becomes its own checkpoint segment, so the
-    backward peak holds the segment inputs plus one segment's activations, not the whole image half."""
-    for name in ("image_encoder", "query_encoder", "key_encoder", "key_features_encoder", "aggregation"):
-        seq = getattr(anyup, name)
-        for i in range(len(seq)):
-            seq[i] = _Ckpt(seq[i])
-    anyup.cross_decode = _Ckpt(anyup.cross_decode)
-    return anyup
 
 
 class Offloader:
@@ -296,43 +155,6 @@ class Offloader:
         return torch.autograd.graph.saved_tensors_hooks(self.pack, self.unpack)
 
 
-
-# ── one training step ─────────────────────────────────────────────────────────────────────────────────
-class StudentStep(nn.Module):
-    """The student part of the step as one forward (so DDP can wrap it): encode the guide once, decode, then the
-    self-consistency pass.
-      sc_out == out grid: target = pred.detach() (returned as None); sc="feat" decodes other features on the shared
-                          encoding, sc="guide" encodes the changed guide again.
-      sc_out != out grid: as AnyUp 2D (train.py): target = AnyUp(guide, feats, sc_out) under no_grad, prediction =
-                          AnyUp(guide, other feats) [feat] or AnyUp(changed guide, feats) [guide] at sc_out, with grad."""
-
-    def __init__(self, anyup):
-        super().__init__()
-        self.anyup = anyup
-
-    def forward(self, guide, feats, out_size, sc_fn=None, sc_out=None, tick=None):
-        tick = tick or (lambda name: None)
-        encoded = self.anyup.encode_image(guide, feats.shape, out_size)    # q (B, qk, t, Go, Go), k_img (B, qk, t, g, g)
-        tick("encode")
-        pred = self.anyup.decode(encoded, feats)                           # (B, C, t_tok, Go, Go)
-        tick("decode_main")
-        pred_sc = sc_target = None
-        if sc_fn is not None:
-            kind, x = sc_fn()                                              # feat: (B, C, t_tok, g, g); guide: (B, 3, T, G, G)
-            tick("sc_prep")
-            sc_out = tuple(sc_out or out_size)
-            if sc_out == tuple(out_size):
-                if kind == "feat":
-                    pred_sc = self.anyup.decode(encoded, x)
-                else:
-                    pred_sc = self.anyup.decode(self.anyup.encode_image(x, feats.shape, out_size), feats)
-            else:
-                with torch.no_grad():
-                    sc_target = self.anyup(guide, feats, output_size=sc_out)           # (B, C, t_tok, S, S)
-                g_in, f_in = (guide, x) if kind == "feat" else (x, feats)
-                pred_sc = self.anyup(g_in, f_in, output_size=sc_out)                   # (B, C, t_tok, S, S)
-            tick("sc_pass")
-        return pred, pred_sc, sc_target
 
 class _Meter:
     """Phase timer + per-phase peak memory per device + peak process RSS."""
@@ -377,35 +199,16 @@ class StepRunner:
 
     # one step; raises on OOM / RAM budget
     def _step(self, cfg, student, opt, scaler, view, offsets, offloader, meter):
-        teacher, dev0 = self.teacher, self.dev0
-        t_tok, g, tp = cfg.T // teacher.tubelet, cfg.grid, cfg.teacher_px
-        win = lambda f: f[:, :, :t_tok].to(dev0)                          # student window: first t_tok tubelets
-
         meter.start()
-        with torch.autocast(device_type=dev0.type, dtype=self.amp_dtype):
-            full_in = _resize_frames(view, tp)                             # (B, 16, 3, tp, tp)
-            feats = win(teacher(full_in))                                  # (B, C, t_tok, g, g)
-            gts = [win(teacher(cut_crops(view, offsets[k], tp))) for k in range(cfg.K)]   # K x (B, C, t_tok, g, g)
-            guide = _resize_frames(view[:, :cfg.T], cfg.guide).permute(0, 2, 1, 3, 4).to(dev0)   # (B, 3, T, G, G)
-            meter.tick("teacher")
-
-            if cfg.sc == "feat":
-                sc_fn = lambda: ("feat", win(teacher(full_in + AUG_NOISE * torch.randn_like(full_in))))
-            else:
-                sc_fn = lambda: ("guide", photometric_augment(guide))
+        with torch.autocast(device_type=self.dev0.type, dtype=self.amp_dtype):
             # no identity saved_tensors_hooks here: they leak the whole graph when a step dies before backward (OOM),
             # and every later config then OOMs too (Kaggle run 1, 2026-12-12)
             ctx = offloader.hooks() if offloader is not None else contextlib.nullcontext()
-            with ctx:
-                pred, pred_sc, sc_target = student(guide, feats, (cfg.out_grid,) * 2, sc_fn=sc_fn,
-                                                   sc_out=(cfg.sc_out,) * 2, tick=meter.tick)
-                rec = sum(cosine_mse_3d(slice_pred(pred, offsets[k], g), gts[k]) for k in range(cfg.K)) / cfg.K
-                loss = rec * LAMBDAS["rec"] + input_consistency_loss(pred, feats) * LAMBDAS["inp"]
-                loss = loss + cosine_mse_3d(pred_sc, pred.detach() if sc_target is None else sc_target) * LAMBDAS["sc"]
-                if t_tok > 1:
-                    tmp = sum(temporal_dynamics_loss(slice_pred(pred, offsets[k], g), gts[k]) for k in range(cfg.K))
-                    loss = loss + tmp / cfg.K * LAMBDAS["temporal"]
-                meter.tick("loss")
+            # student window: the first T frames of every clip (f0 = 0), one window per clip
+            loss = crop_step.crop_losses(self.teacher, student, view, offsets, T=cfg.T, r=cfg.r, guide_px=cfg.guide,
+                                         sc=cfg.sc, sc_out=cfg.sc_out, lambdas=LAMBDAS,
+                                         guide_aug_fn=photometric_augment, dev=self.dev0, student_ctx=ctx,
+                                         tick=meter.tick)["total"]
 
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()

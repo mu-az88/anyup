@@ -518,3 +518,20 @@ Entry format:
 - **Decision:** Monzir, from the T14 Kaggle run (2 × T4): keep every AnyUp 2D resolution (view 448, crops 224 → 14², output 28², guide 224, self-consistency at 224², teacher 224, r 2) and train with **T = 4 frames, gradient checkpointing, batch 2 per GPU, K = 4** (8.33 s/step, 8.5 GiB on a T4). T = 8 / 16 do not fit at these resolutions. This setup is for checking the loss and monitoring progress on Kaggle T4s; if nothing looks wrong, the real run moves to a paid GPU. All measured options are kept in `results/T14/kaggle_manual_20261212/README.md`.
 - **Where:** `results/T14/kaggle_manual_20261212/`, `docs/plan/P2_optimization/T14_training_step_memory_diagnosis.md`.
 - **Affects:** D-046 (the ladder's result: only the batch is downgraded, 4 → 2, with checkpointing). D-045 / T06_training Q2–Q5, Q7 (now answered: r 2, guide 224, teacher 224, K 4; the sc variant feat vs guide is still open). D-036 run order (R1 / R2 before T06) still not decided.
+
+## D-048 — T15: crop-as-target training as a DDP script + Kaggle notebook; sc = guide with AnyUp 2D's augmentation list
+
+- **Date:** 2026-12-12
+- **Branch:** `training_notebook`
+- **Decision:** Monzir (T15 Q&A):
+  - **Code layout:** the crop-as-target step moves into `anyup/data/training/crop_step.py`. Training runs as a `torchrun` DDP script (`training/train_crop.py`), launched from a new Kaggle notebook (`training/Train_3D_crop.ipynb`). `Train_3D_full.ipynb` stays as the old baseline.
+  - **Where it runs:** on Kaggle, with outputs in `/kaggle/working/<run>/`. Inter4K is uploaded once from Colab as a private Kaggle Dataset.
+  - **Self-consistency:** configurable, default `guide`: AnyUp 2D's method on our model, with AnyUp 2D's exact augmentation list, one draw per clip.
+  - **Windows per clip:** configurable (1 or 2 windows from the 16-frame teacher pass); both are to be compared as a result.
+  - **Training settings:** the current loss weights; initialisation from AnyUp 2D's weights.
+  - **Check run:** ~3000 steps. Validation uses the same loss on fixed val crops.
+  - **Tuning:** all hyperparameter tuning is listed in the P2 plan, for after the check run.
+  - **T06_training:** T15 implements it.
+- **Implementation note:** the cross-attention's `out_proj` (weight, bias) is frozen in T15 training (`crop_step.freeze_unused`). AnyUp uses only the attention weights of `nn.MultiheadAttention`, so these two tensors never get a gradient (checked by a test). Freezing them changes nothing in training and lets DDP run without `find_unused_parameters`.
+- **Where:** `docs/plan/P2_optimization/T15_crop_training_notebook.md`, `docs/plan/P2_optimization/plan.md` (follow-ups); code: `anyup/data/training/crop_step.py`, `crop_train.py`, `clip_dataset.py`, `training/train_crop.py`, `training/Train_3D_crop.ipynb`, `training/upload_inter4k_kaggle.ipynb`.
+- **Affects:** D-047 (implements it). D-045 / T06_training (T15 implements it; T06 is closed when T15 is done). D-028 (the monitor runs on rank 0 only). D-037 (the run-folder layout on Kaggle is `/kaggle/working/<run>/`). D-036 (R1 λ tuning moves into the P2 tuning follow-up). CLAUDE.md's "Colab + Drive" rule (T15 runs on Kaggle, with a Colab path switch).

@@ -32,7 +32,14 @@
 
 - Multi-backbone training (AnyUp 2D trains with 5 backbones; we use VideoMAE only, and T12 found that backbone generalization is the main weakness). Monzir 2026-12-12: later, as a separate task.
 - Photometric data augmentation as in AnyUp 2D (we use flips only). Later, as a separate task.
-- The T06_training implementation in `Train_3D_full.ipynb`, with the settings agreed from T14.
+- The T06_training implementation, with the settings agreed from T14: now T15 (new notebook `training/Train_3D_crop.ipynb`, not `Train_3D_full.ipynb`).
+- **Hyperparameter tuning, after the T15 check run shows the training works** (Monzir, 2026-12-12: "note all the hyperparameters that need tuning in the next plan"). Candidates, with their T15 values:
+  - loss weights: reconstruction 1.0, input consistency 0.1 (AnyUp 2D uses 0: `downsampling_regularization`), self-consistency 0.1, temporal 0.2 (R1, D-036, was never run);
+  - temporal-loss warm-up (T15 O3), learning rate 2e-4, its schedule (`T_max`), weight decay 1e-4, grad clip 1.0;
+  - self-consistency variant `guide` vs `feat`, and the guide augmentation strength (AnyUp 2D's `augmentation_strength` 1.0);
+  - K (crops per clip, 4), zoom r (2; r 3 / 4 fit with checkpointing, T14), T (4) and the self-consistency size if T grows;
+  - `data_fps` (30), `window_t` (3).
+- **Comparison to report as a result:** `windows_per_clip` 1 (2 clips × 1 window per step) vs 2 (1 clip × 2 windows, the teacher cost is shared). Monzir, 2026-12-12: "we tried this method and this method and compare them together".
 
 ## Task Index
 
@@ -41,3 +48,4 @@ Status: `todo` → `Q&A` → `in progress` → `done` (or `blocked`).
 | ID | Task | Phase | Status | File |
 |---|---|---|---|---|
 | T14 | Crop-as-target pipeline (AnyUp 2D scheme) agreed + its training-step memory/time diagnosis on Kaggle 2 × T4: max r / guide / T / batch / K per self-consistency variant and memory method (normal, checkpointing, CPU / GPU-1 offload, teacher on GPU 1, DDP) | — | done (D-047: AnyUp 2D resolutions, T = 4, checkpointing, batch 2/GPU, K 4; DDP-ckpt + CPU offload unmeasured → S25) | `T14_training_step_memory_diagnosis.md` |
+| T15 | Crop-as-target training notebook (Kaggle 2 × T4, DDP script) with the T14 settings; ~3000-step check run | — | in progress | `T15_crop_training_notebook.md` |
