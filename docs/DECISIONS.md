@@ -535,3 +535,19 @@ Entry format:
 - **Implementation note:** the cross-attention's `out_proj` (weight, bias) is frozen in T15 training (`crop_step.freeze_unused`). AnyUp uses only the attention weights of `nn.MultiheadAttention`, so these two tensors never get a gradient (checked by a test). Freezing them changes nothing in training and lets DDP run without `find_unused_parameters`.
 - **Where:** `docs/plan/P2_optimization/T15_crop_training_notebook.md`, `docs/plan/P2_optimization/plan.md` (follow-ups); code: `anyup/data/training/crop_step.py`, `crop_train.py`, `clip_dataset.py`, `training/train_crop.py`, `training/Train_3D_crop.ipynb`, `training/upload_inter4k_kaggle.ipynb`.
 - **Affects:** D-047 (implements it). D-045 / T06_training (T15 implements it; T06 is closed when T15 is done). D-028 (the monitor runs on rank 0 only). D-037 (the run-folder layout on Kaggle is `/kaggle/working/<run>/`). D-036 (R1 λ tuning moves into the P2 tuning follow-up). CLAUDE.md's "Colab + Drive" rule (T15 runs on Kaggle, with a Colab path switch).
+
+## D-049 — Data loader workers start by `forkserver`, not `fork`
+
+- **Date:** 2026-12-13
+- **Branch:** `training_notebook`
+- **Decision:** Monzir approved. With `fork` (default before Python 3.14, so on Kaggle), loader workers hang forever if the same process has already decoded a video itself. This hit the tests, not training. `clip_dataset.worker_context` now selects `forkserver`. Same data; ≈ 1 s more per loader start.
+- **Where:** T15; `anyup/data/training/clip_dataset.py`, `crop_train.py`, `tests/test_clip_dataset.py`.
+- **Affects:** Muaaz's loader (T07_training), so also `Train_3D_full.ipynb`. A script that builds a loader needs an `if __name__ == "__main__":` guard.
+
+## D-050 — T15 runs end with an automatic report (graphs, checkpoint tests, verdict)
+
+- **Date:** 2026-12-13
+- **Branch:** `training_notebook`
+- **Decision:** Monzir asked for graphs and tests that show whether the training works and the setup should be kept. Notebook cell 8 runs `training/crop_report.py`: it tests the checkpoints on fixed clips against the AnyUp 2D start and bilinear. Every training step is logged to `logs/steps.csv`. The check limits are rules of thumb chosen by the assistant, not tuned.
+- **Where:** T15; `anyup/data/training/crop_report.py`, `crop_train.py`, `training/Train_3D_crop.ipynb`, `tests/test_crop_report.py`.
+- **Affects:** D-048 (adds to the check run; no change to the training step). D-028 (the monitor and its dashboard stay as they are).

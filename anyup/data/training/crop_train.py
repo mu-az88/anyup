@@ -251,6 +251,19 @@ def _set_rng_state(st, gen):
         torch.cuda.set_rng_state(st["cuda"])
 
 
+STEP_COLS = ("step", "total", "rec", "inp", "sc", "temporal", "lambda_temporal", "grad_norm", "lr", "s_step", "data_wait")
+
+
+def _log_step(path, row):
+    """Every step of rank 0 -> steps.csv (the monitor keeps 1 step in log_every: too noisy to judge the loss).
+    Appended and closed each step, so a killed session keeps it; a resumed run may repeat steps (last one wins)."""
+    new = not path.exists()
+    with open(path, "a") as f:
+        if new:
+            f.write(",".join(STEP_COLS) + "\n")
+        f.write(",".join(f"{row[c]:.6g}" for c in STEP_COLS) + "\n")
+
+
 def _weights_checksum(module) -> float:
     """Sum of all weights in float64 (1.5 M values: ~ms); identical on every rank while DDP is in sync."""
     with torch.no_grad():
@@ -420,6 +433,9 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
             # the monitor's history / dashboard call the self-consistency term "aug" (Train_3D_full's name)
             mon.step_end(step, {("aug" if k == "sc" else k): v for k, v in last.items()}, grad_norm=gn, lr=opt.param_groups[0]["lr"],
                          grad_scale=scaler.get_scale() if step % cfg.log_every == 0 else None)
+        if main:
+            _log_step(log_dir / "steps.csv", dict(step=step, **last, lambda_temporal=cfg.lambdas(step)["temporal"],
+                      grad_norm=float(gn), lr=opt.param_groups[0]["lr"], s_step=win["step"][-1], data_wait=win["data"][-1]))
         if step % cfg.log_every == 0:
             stats = _gather((peak_alloc, sum(win["step"]) / len(win["step"]), sum(win["data"]) / len(win["data"])), world)
             win = {"step": [], "data": []}

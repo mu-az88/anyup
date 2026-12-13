@@ -194,3 +194,16 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
   - Fix: `clip_dataset.worker_context` → workers start by `forkserver` in `build_chunk_loader` (so also in `Train_3D_full.ipynb`) and `crop_train._loader`. Same data; ≈ 1 s more per loader start (2.1 → 3.3 s for a tiny epoch).
   - Notebook cell 4: CPU only (GPUs hidden), prints each test live, reports where a test is stuck after 2 min, stops after 10 min.
   - Tests: new regression test (decode, then a fork-default loader, in its own process with a timeout); the 2-process DDP test now uses 2 real loader workers. The three suites of cell 4: 35 passed, also with `fork` forced on 4 cores, the condition that hung.
+- **2026-12-13, Kaggle smoke test passed (Monzir, cell 5, 2 × T4, 4.7 min).** First GPU run of the real pipeline: DDP + checkpointing, real Inter4K, 800 train / 100 val videos.
+  - **7.1 s/step** on both GPUs (T14, 1 GPU: 8.33 s with sc = feat, 7.93 s with sc = guide); first step 8.9 / 11.3 s.
+  - Peak allocated **7.88 GiB** per GPU (T14: 8.5); peak reserved 10.63 of 14.56 GiB. Risk of OOM in the long run: low, every step has the same sizes.
+  - Data wait 9.1 / 6.7 s for the first batch, then 0.0 s. Only 3 steps, which prefetched batches can cover, so the sustained data wait is still to be read from the long run.
+  - Validation: 100 clips in 1.8 min. At step 3 (≈ the 2D init, so the baseline for the run): rec 0.1172, inp 0.0041, temporal 0.0378 (full weight), sc 0 by design.
+  - Training sc is ≈ 0.0001 after its weight 0.1, ≈ 0.1 % of rec: to look at when judging the loss.
+  - Estimate for 3000 steps: 5.9 h of training + 6 validations (≈ 11 min) ≈ **6.1–6.3 h**.
+- **2026-12-13, after-training report added (Monzir asked for graphs and tests that tell whether to keep the setup).**
+  - New `anyup/data/training/crop_report.py`, launcher `training/crop_report.py`, notebook **cell 8** (cell 7's dashboard stays), `tests/test_crop_report.py` (5 tests). Writes `<run>/report/`: `1_curves.png`, `2_checkpoints.png`, `3_features.png`, `report.md`, `report.json`.
+  - Tests up to 7 checkpoints on fixed clips (100 val, 50 train) against two references: the AnyUp 2D start and bilinear. Metrics: rec, cosine, temporal loss, motion relative to the teacher, robustness to guide changes, wrong-guide test, weight change per module. Up to 13 checks (PASS / LOOK / FAIL) and one overall line. **The limits are rules of thumb I chose, not tuned.**
+  - `crop_train.py` now also writes every step to `logs/steps.csv` (before: 1 step in 50, too noisy). No change to the training step. Runs without this file fall back to the monitor history.
+  - Checked: report rec = training validation rec (within 0.2 %) on the toy run. Real VideoMAE + real 2D weights at full size on CPU, synthetic clips: an untouched checkpoint scores exactly as the start, a damaged one (10 % noise on the weights) is flagged FAIL. Not yet run on a GPU.
+  - GPU memory: one clip at a time without gradients, in its own process after training; OOM risk low (estimate). A failed report does not fail the notebook.
