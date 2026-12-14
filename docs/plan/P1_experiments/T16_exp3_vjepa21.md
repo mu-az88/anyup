@@ -5,7 +5,7 @@
 | Task ID | T16 |
 | Plan | P1 Experiments (`plan.md`), addendum |
 | Branch | `training_notebook` |
-| Status | in progress (waiting for the Kaggle run) |
+| Status | in progress (480p run done; stage 1 is 0.10 below the paper, cause open) |
 | Depends on | T13 (Exp 3 settings), T15 (step-3000 checkpoint) |
 | Blocks | Choice of the training backbone for the next AnyUp3D run |
 
@@ -17,6 +17,7 @@ Run Exp 3 on a video encoder whose frozen features are good at segmentation, to 
 
 - In scope: a `vjepa21` backbone adapter with a test; `vjepa21` in `experiments/exp3_label_propagation.ipynb`; a first run on 5 clips on Kaggle.
 - Added 2026-12-14 (D-053): run at the paper's input size and matching settings, and upsample beyond the backbone's grid (`experiments/exp3_vjepa_upsampling.ipynb`).
+- Added 2026-12-14 (D-054): diagnosis of the gap to the paper (`experiments/diagnostics/exp3_vjepa_diagnosis.ipynb`), no upsampler.
 - Out of scope: training AnyUp3D on V-JEPA 2.1 features.
 
 ## Q&A (decisions agreed before implementation)
@@ -28,6 +29,7 @@ Run Exp 3 on a video encoder whose frozen features are good at segmentation, to 
 | 3 | First run | 5 clips, bilinear / AnyUp 2D / AnyUp3D step 3000. |
 | 4 | Our bilinear (0.585) is below the paper (0.687): what next? | Monzir: give JEPA its best input resolution, then upsample **beyond** its own grid and compare the upsamplers there. |
 | 5 | Order and AnyUp3D frames per call | Monzir: OK as proposed: JEPA alone on 30 clips first, then the three upsamplers on 5 clips, AnyUp3D with 4 feature frames per call. Use both Kaggle GPUs if it helps memory. |
+| 6 | Stage 1 is 0.10 below the paper: what next? | Monzir: diagnosis only, not the full experiment. Look for the published V-JEPA setup and copy it, to find where the problem comes from. |
 
 Chosen by the assistant, open to change: input 448² → 28² tokens and grid 112², as the VideoMAE run, so only the backbone changes; 16 frames per call; the 5 clips of T11 (blackswan, dog, bmx-trees, drift-chicane, parkour).
 
@@ -63,3 +65,16 @@ Chosen by the assistant, open to change: input 448² → 28² tokens and grid 11
   - `tests/test_exp3_highres.py` (dense reference after the DINOv3 notebook, two devices = one device, real AnyUp3D path with random weights) and a per-frame test. Cell 1 runs them; Cell 3 runs each heavy step once and prints its peak memory before the long loops.
   - Memory estimate: AnyUp3D ≈ 7.5 GiB alone on GPU 1; backbone and matching below that on GPU 0.
   - Checked here: syntax only (no torch on this machine).
+- **2026-12-14, 480p Kaggle run (T4 x2, step 3000, sha `b9690bfb`; pasted by Monzir):** the new code ran; peaks: backbone 2.1 GiB, AnyUp3D 6.5 GiB (estimated 7.5), matching 3.2 / 2.1 GiB.
+  - Stage 1, 30 clips: per frame **0.5844**, 16-frame clips **0.5413** (paper 0.687). **Not reproduced**, cause unknown.
+  - Stage 2, 5 clips: per frame 0.6961 / clip 0.6306 / bilinear 0.6353 / AnyUp 2D **0.7428** / AnyUp3D 0.6748.
+  - AnyUp3D vs bilinear +0.040 (4/5 clips), vs AnyUp 2D -0.068 (0/5 clips). At 448² it was 0.11 below bilinear; input size, matching and frames per call all changed, so the reason is not isolated.
+  - The upsamplers used clip-mode features, the weaker mode. AnyUp3D is below JEPA alone per frame (0.675 vs 0.696).
+  - Proposed, not approved: a backbone with a known score (DINOv2) through the same matching on 30 clips, to separate a matching problem from a V-JEPA feature problem.
+- **2026-12-14, published setup searched:**
+  - V-JEPA 2.1 paper, appendix C.3: one-hot labels per patch, frame 0 + past frames, weighted k-NN in a neighbourhood, 480 px; sweep over context {4, 7, 10, 15}, size {12, 24, 36}, square / circle, top-k {3, 5, 10}, τ {0.01, 0.1, 0.2, 0.7}. Frame feeding not stated. The DAVIS code is not in `facebookresearch/vjepa2` (issue 145 asks for the downstream code, no official answer).
+  - Features: C.2 (segmentation probe) uses the last block after LayerNorm, as our adapter.
+  - DINOv3 paper (D.5, Tables 5 and 14), same protocol: DINOv2 ViT-g at 420 px 63.9, DINOv3 ViT-S at 960 px 72.7. Used as controls.
+- **2026-12-14, bug found in our label propagation (D-054):** `_label_maps_frame0` uses `cv2.INTER_NEAREST`, which reads the top-left pixel of each cell; the published code reads the centre (`nearest-exact`). Masks are shifted by half a cell (8 px at 30×54, 2 px at 120×216). Checked with numpy + OpenCV on synthetic ellipses, perfect matching at 30×54: IoU 0.778 vs 0.896 for a 100 px object. Effect on the real J&F: not measured yet.
+- **2026-12-14, diagnosis notebook written, not run:** `anyup/exp3_diagnosis.py`, `tests/test_exp3_diagnosis.py`, `experiments/diagnostics/exp3_vjepa_diagnosis.ipynb`; `davis._label_maps_frame0` / `propagate_labels_local` get an option for the centre (default unchanged, so older results reproduce). Checked here: syntax and undefined names only (no torch).
+  - GPU memory (estimates): DINOv2 ViT-g ≈ 6 GiB per GPU, V-JEPA ≈ 2–3 GiB. OOM risk low.

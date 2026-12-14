@@ -575,3 +575,11 @@ Entry format:
 - **Decision:** Monzir: use the best input resolution for the backbone and test the upsamplers beyond the backbone's own output grid. Stage 1: backbone alone with the paper's settings on 30 clips (target 0.687), fed per frame and as 16-frame clips. Stage 2: bilinear / AnyUp 2D / AnyUp3D at 4× the grid on 5 clips, AnyUp3D 4 feature frames per call, two GPUs. New notebook (assistant's choice) because the matching protocol differs from T13's.
 - **Where:** T16; `experiments/exp3_vjepa_upsampling.ipynb`, `anyup/exp3_highres.py`, `anyup/davis.py` (`propagate_labels_local`), `anyup/backbones.py`, `tests/test_exp3_highres.py`.
 - **Affects:** D-052 (its 448² setting stays in `exp3_label_propagation.ipynb`; scores of the two notebooks are not comparable). If stage 1 reproduces the paper, this can replace the T13 protocol (to decide).
+
+## D-054 — Exp 3 diagnosis: first-mask labels were read at the cell corner; controls with published scores
+
+- **Date:** 2026-12-14
+- **Branch:** `training_notebook`
+- **Decision:** Monzir asked for a diagnosis notebook instead of the full experiment. It runs two models with published scores through our matching, the published DINOv3 matching code, and V-JEPA 2.1 one change at a time. While writing it, a bug was found: `_label_maps_frame0` reads the top-left pixel of each grid cell, so every mask is shifted by half a cell. The corrected sampling is an option for now (default unchanged). Making it the default is decided after the run.
+- **Where:** T16; `anyup/exp3_diagnosis.py`, `anyup/davis.py` (`label_sampling`), `tests/test_exp3_diagnosis.py`, `experiments/diagnostics/exp3_vjepa_diagnosis.ipynb`.
+- **Affects:** D-053 and every Exp 3 result so far (T05, T11 incl. its grid ceilings, T13, T16): all used the shifted labels. The shift is smaller on finer grids, so native grid vs upsampled comparisons favoured upsampling; methods on the same grid shared the same shift.
