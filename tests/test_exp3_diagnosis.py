@@ -88,7 +88,10 @@ def test_all_runs_and_scoring(bb, tmp_path):
     dg.run_clips(tmp_path, names, ["cpu"], {"cpu": lambda s, g: dg.vjepa_runs(bb, s, g, SZ, "cpu")}, results, 1, done.append)
     assert sorted(done) == names
     rows = {r["run"]: r for r in dg.table(results, names)}
-    assert len(rows) == 11 + len(dg.MATCHING_VARIANTS) and all(0 <= r["JF"] <= 1 for r in rows.values())
+    assert set(rows) == {"ceiling", "ceiling_oldlabels", "image", "image_oldlabels", "image_dinov3code", "image_block18",
+                         "image_4blocks", "image_halfrate", "pair", "context_fullrate", "clip", "clip_oldlabels",
+                         *(f"image_{k}" for k in dg.MATCHING_VARIANTS)}
+    assert all(0 <= r["JF"] <= 1 for r in rows.values())
     assert rows["ceiling"]["JF"] >= rows["image"]["JF"]
 
     def broken(s, g):
