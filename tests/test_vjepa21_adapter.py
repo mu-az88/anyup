@@ -12,7 +12,7 @@ class FakeEncoder(nn.Module):
     Channels 0-2 = mean RGB of the token's 2×16×16 block, the rest 0."""
 
     def forward(self, x):
-        y = nn.functional.avg_pool3d(x, (2, 16, 16)).flatten(2).transpose(1, 2)      # (1, N, 3)
+        y = nn.functional.avg_pool3d(x, (min(2, x.shape[2]), 16, 16)).flatten(2).transpose(1, 2)      # (1, N, 3)
         return nn.functional.pad(y, (0, 1024 - 3))
 
 
@@ -47,3 +47,15 @@ def test_wrong_input_raises(bb):
         bb(torch.rand(8, 3, 64, 96))
     with pytest.raises(ValueError):
         BackboneLoader.load("vjepa21", device="cpu", input_size=450)
+
+
+def test_per_frame_mode(bb):
+    bb.set_temporal_mode("per_frame")
+    v = torch.rand(5, 3, 64, 96)
+    out = bb(v)
+    assert out.features.shape == (5, 1024, 4, 6) and out.meta["frame_index"] == list(range(5))
+    assert torch.allclose(out.features[3], bb(v[3:4]).features[0], atol=1e-6)        # frames never mix
+    chunks = list(iter_backbone_chunks(bb, TensorSource(v), chunk_size=2))
+    assert [f for c in chunks for f in c.meta["frame_index"]] == list(range(5))
+    bb.set_temporal_mode("clip")
+    assert bb(torch.rand(16, 3, 64, 96)).features.shape[0] == 8

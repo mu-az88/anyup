@@ -386,7 +386,9 @@ def _fetch_vjepa_weights(url: str, path: str) -> None:
 class VJEPA21Adapter(BackboneAdapter):
     """
     V-JEPA 2.1 video encoder (Meta, 2026), ViT-L/16 or ViT-B/16, tubelet 2, final-layer features.
-    16 frames → 8 feature frames; guide = frames[::2], as the VideoMAE adapter.
+    temporal_mode="clip" (default): 16 frames → 8 feature frames; guide = frames[::2], as the VideoMAE adapter.
+    temporal_mode="per_frame": every frame alone, through the encoder's own image patch embedding (T = 1); any
+    number of frames per call, one feature frame per video frame.
 
     - Position: rotary, rescaled by the encoder itself to any grid (interpolate_rope=True). No table to resize.
     - Not loaded with torch.hub: at VJEPA_COMMIT the official loader downloads from "http://localhost:8300".
@@ -405,8 +407,11 @@ class VJEPA21Adapter(BackboneAdapter):
     temporal_stride = 2
 
     def __init__(self, device="cuda", input_size=384, guide_size=None, variant: str = "large",
-                 cache_dir: str = "/tmp/vjepa21"):
+                 cache_dir: str = "/tmp/vjepa21", temporal_mode: str = "clip"):
         super().__init__(device, input_size, guide_size)
+        if temporal_mode not in ("clip", "per_frame"):
+            raise ValueError(f"temporal_mode must be 'clip' or 'per_frame', got {temporal_mode!r}")
+        self.set_temporal_mode(temporal_mode)
         if variant not in self.VARIANTS:
             raise ValueError(f"variant must be one of {list(self.VARIANTS)}, got {variant!r}")
         if any(s % self.patch_size for s in self.input_size):
@@ -415,6 +420,12 @@ class VJEPA21Adapter(BackboneAdapter):
         arch, fname, self.feat_dim = self.VARIANTS[variant]
         self.weights_url = f"{VJEPA_URL}/{fname}"
         self.model = self._freeze(self._build(arch, f"{cache_dir}/code", f"{cache_dir}/{fname}"))
+
+    def set_temporal_mode(self, mode: str) -> None:
+        """Switch between "clip" and "per_frame" without loading the weights again."""
+        self.temporal_mode = mode
+        self.NUM_FRAMES = 16 if mode == "clip" else None      # None: the video reader takes any chunk size, no padding
+        self.temporal_stride = 2 if mode == "clip" else 1
 
     def _build(self, arch: str, code_dir: str, weights_path: str) -> nn.Module:
         import sys
@@ -427,7 +438,7 @@ class VJEPA21Adapter(BackboneAdapter):
         from app.vjepa_2_1.models import vision_transformer as vit
         # arguments of src/hub/backbones.py `_make_vjepa2_1_model` (encoder part)
         model = getattr(vit, arch)(
-            patch_size=self.patch_size, img_size=(384, 384), num_frames=64, tubelet_size=self.temporal_stride,
+            patch_size=self.patch_size, img_size=(384, 384), num_frames=64, tubelet_size=2,
             use_sdpa=True, use_SiLU=False, wide_SiLU=True, uniform_power=False, use_rope=True,
             img_temporal_dim_size=1, interpolate_rope=True)
         _fetch_vjepa_weights(self.weights_url, weights_path)
@@ -438,17 +449,23 @@ class VJEPA21Adapter(BackboneAdapter):
 
     def _extract(self, x):
         T = x.shape[0]
-        if T != self.NUM_FRAMES:
-            raise ValueError(f"{self.name} needs exactly {self.NUM_FRAMES} frames per chunk, got {T}")
         h, w = self.input_size[0] // self.patch_size, self.input_size[1] // self.patch_size     # 28 × 28 at 448
-        t_out = T // self.temporal_stride                                                        # 8
-        tokens = self.model(x.permute(1, 0, 2, 3).unsqueeze(0))                                  # (1, 3, T, H, W) → (1, t_out·h·w, C)
-        if tuple(tokens.shape) != (1, t_out * h * w, self.feat_dim):
-            raise RuntimeError(f"{self.name}: encoder returned {tuple(tokens.shape)}, expected {(1, t_out * h * w, self.feat_dim)}")
+        if self.temporal_mode == "clip":
+            if T != self.NUM_FRAMES:
+                raise ValueError(f"{self.name} needs exactly {self.NUM_FRAMES} frames per chunk, got {T}")
+            t_out = T // self.temporal_stride                                                    # 8
+            tokens = self.model(x.permute(1, 0, 2, 3).unsqueeze(0))                              # (1, 3, T, H, W) → (1, t_out·h·w, C)
+            want = (1, t_out * h * w, self.feat_dim)
+        else:
+            t_out = T
+            tokens = self.model(x.unsqueeze(2))                                                  # (T, 3, 1, H, W) → (T, h·w, C), T = batch
+            want = (T, h * w, self.feat_dim)
+        if tuple(tokens.shape) != want:
+            raise RuntimeError(f"{self.name}: encoder returned {tuple(tokens.shape)}, expected {want}")
         if not torch.isfinite(tokens).all():
             raise RuntimeError(f"{self.name}: NaN / Inf in the encoder output")
-        feats = tokens[0].reshape(t_out, h, w, -1).permute(0, 3, 1, 2)                           # (t_out, C, h, w), token order (t, h, w)
+        feats = tokens.reshape(t_out, h, w, -1).permute(0, 3, 1, 2)                              # (t_out, C, h, w), token order (t, h, w)
         return feats, list(range(0, T, self.temporal_stride))                                    # first frame of each tubelet
 
     def _extra_meta(self):
-        return dict(variant=self.variant, weights_url=self.weights_url, code_commit=VJEPA_COMMIT)
+        return dict(variant=self.variant, temporal_mode=self.temporal_mode, weights_url=self.weights_url, code_commit=VJEPA_COMMIT)

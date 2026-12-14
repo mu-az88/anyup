@@ -232,3 +232,97 @@ def propagate_labels(feats: torch.Tensor, ann0: np.ndarray, tau: float = TAU, to
 
     pred = label_maps.argmax(dim=1)                            # (T, N)
     return pred.view(T, H, W).cpu()                            # (T, H, W) int64
+
+
+# ---------------------------------------------------------------------------
+# Local label propagation (T16): the published DINO / DINOv3 / V-JEPA 2.1 protocol, any grid, one or more GPUs
+# ---------------------------------------------------------------------------
+
+@torch.no_grad()
+def propagate_labels_local(feats: torch.Tensor, ann0: np.ndarray, tau: float = 0.2, top_k: int = 5, n_last: int = 15,
+                           radius: Optional[float] = None, tile: int = 32, devices=None,
+                           out_size: Optional[Tuple[int, int]] = None, minmax: bool = True) -> torch.Tensor:
+    """
+    Label propagation with a circular search window, as facebookresearch/dinov3 notebooks/segmentation_tracking.ipynb
+    (context = frame 0 + the last n_last frames; soft labels are propagated, upsampled to out_size, min-max scaled per
+    channel, then argmax). Defaults = V-JEPA 2.1 paper settings. Soft labels are upsampled bilinearly, as DINO
+    (the DINOv3 notebook uses nearest).
+
+    feats    : (T, C, H, W) raw features, best kept on the CPU: only the context frames are copied to the GPU(s)
+    ann0     : (H0, W0) uint8 GT of frame 0
+    radius   : window radius in cells of THIS grid (12 at 30×54 = 48 at 120×216); None = whole frame
+    devices  : e.g. ["cuda:0", "cuda:1"]: query tiles are shared out, same result. None = [feats.device]
+    out_size : size of the returned masks; None = ann0's size
+    Returns  : (T, *out_size) uint8 ids on the CPU; frame 0 = the GT.
+
+    Memory per device: (2 + n_last)·C·H·W floats of context (≈ 1.7 GiB at C 1024, 120×216, n_last 15) plus one
+    tile² × window affinity (≈ 55 MB at tile 32, radius 48).
+    """
+    T, C, H, W = feats.shape   # H, W = propagation grid; time ∝ (H·W) · window area
+    if n_last < 1 or top_k < 1 or tile < 1:
+        raise ValueError(f"n_last, top_k and tile must be >= 1, got {n_last}, {top_k}, {tile}")
+    ann0 = np.asarray(ann0)
+    if (ann0 == 255).any():
+        raise ValueError("ann0 contains void (255) pixels")
+    devs = [torch.device(d) for d in (devices or [feats.device])]
+    out_size = tuple(out_size) if out_size is not None else ann0.shape
+    n_ch = int(ann0.max()) + 1                                                   # +1 for background
+    pad = max(H, W) if radius is None else int(np.ceil(radius))                  # cells around a tile that its window can reach
+    lab0 = _label_maps_frame0(ann0, n_ch - 1, H, W).view(n_ch, H, W)
+
+    slots = min(T, 1 + n_last)                                                   # slot 0 = frame 0, the rest a ring of the last n_last
+    ctx_f = [torch.empty(slots, C, H, W, device=d) for d in devs]                # ↓ n_last, H, W → context memory
+    ctx_l = [torch.empty(slots, n_ch, H, W, device=d) for d in devs]
+    tiles = [(y, min(H, y + tile), x, min(W, x + tile)) for y in range(0, H, tile) for x in range(0, W, tile)]
+
+    def one_tile(k, cur, n_ctx, y0, y1, x0, x1):
+        d = devs[k]
+        ya, yb, xa, xb = max(0, y0 - pad), min(H, y1 + pad), max(0, x0 - pad), min(W, x1 + pad)
+        q = cur[:, y0:y1, x0:x1].reshape(C, -1).T                                # (Q, C)
+        far = None
+        if radius is not None:
+            qy = torch.arange(y0, y1, device=d).repeat_interleave(x1 - x0)[:, None]
+            qx = torch.arange(x0, x1, device=d).repeat(y1 - y0)[:, None]
+            cy = torch.arange(ya, yb, device=d).repeat_interleave(xb - xa)[None]
+            cx = torch.arange(xa, xb, device=d).repeat(yb - ya)[None]
+            far = (qy - cy) ** 2 + (qx - cx) ** 2 > radius ** 2                  # (Q, P) True = outside the circle
+        vals, labs = [], []
+        for s in range(n_ctx):                                                   # top_k per context frame, then over all frames
+            sim = q @ ctx_f[k][s, :, ya:yb, xa:xb].reshape(C, -1)                # (Q, P) cosine
+            if far is not None:
+                sim.masked_fill_(far, float("-inf"))
+            v, i = sim.topk(min(top_k, sim.shape[1]), dim=1)                     # (Q, top_k)
+            vals.append(v)
+            labs.append(ctx_l[k][s, :, ya:yb, xa:xb].reshape(n_ch, -1)[:, i])    # (n_ch, Q, top_k)
+        vals, labs = torch.cat(vals, 1), torch.cat(labs, 2)                      # (Q, top_k·n_ctx), (n_ch, Q, top_k·n_ctx)
+        v, i = vals.topk(min(top_k, vals.shape[1]), dim=1)
+        w = F.softmax(v / tau, dim=1)                                            # (Q, top_k)
+        lab = labs.gather(2, i[None].expand(n_ch, -1, -1))                       # (n_ch, Q, top_k)
+        return (lab * w[None]).sum(2).view(n_ch, y1 - y0, x1 - x0)
+
+    pred = torch.zeros(T, *out_size, dtype=torch.uint8)
+    pred[0] = torch.from_numpy(resize_labels(ann0, out_size).astype(np.uint8))
+    for t in range(T):
+        cur = [F.normalize(feats[t].to(d, torch.float32), dim=0) for d in devs]  # (C, H, W) unit vectors
+        if t == 0:
+            slot, prob = 0, lab0
+        else:
+            n_ctx = 1 + min(t - 1, n_last)
+            parts = [torch.zeros(n_ch, H, W, device=d) for d in devs]
+            for j, (y0, y1, x0, x1) in enumerate(tiles):                         # no CPU sync inside: the GPUs work at the same time
+                k = j % len(devs)
+                parts[k][:, y0:y1, x0:x1] = one_tile(k, cur[k], n_ctx, y0, y1, x0, x1)
+            prob = parts[0]
+            for p in parts[1:]:
+                prob = prob + p.to(devs[0])                                      # tiles don't overlap
+            up = F.interpolate(prob[None], size=out_size, mode="bilinear", align_corners=False)[0]   # (n_ch, H0, W0)
+            if minmax:
+                lo, hi = up.amin((1, 2), keepdim=True), up.amax((1, 2), keepdim=True)
+                up = torch.nan_to_num((up - lo) / (hi - lo), nan=0.0)            # a channel with no label left → 0
+            pred[t] = up.argmax(0).to(torch.uint8).cpu()
+            slot = 1 + (t - 1) % n_last
+        if t < T - 1:
+            for k, d in enumerate(devs):
+                ctx_f[k][slot] = cur[k]
+                ctx_l[k][slot] = prob.to(d)
+    return pred

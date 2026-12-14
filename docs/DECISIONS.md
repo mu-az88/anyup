@@ -567,3 +567,11 @@ Entry format:
 - **Decision:** Monzir: the Exp 3 backbone must be a video encoder that works for segmentation; V-JEPA 2.1 ViT-L chosen over RVM (JAX weights), ReferFormer's Video Swin (fine-tuned for text-prompted segmentation) and DINOv2 (image model). Frozen VideoMAE is weak at this task in the literature too (RVM paper: ViT-B 50.6 J&F vs DINOv2-S 62.4). First run: 5 clips, same 448² → 112² setting as VideoMAE.
 - **Where:** T16; `anyup/backbones.py` (`vjepa21`), `tests/test_vjepa21_adapter.py`, `experiments/exp3_label_propagation.ipynb`.
 - **Affects:** D-051 (the notebook's default backbone is now `vjepa21`, on 5 clips). T13 (VideoMAE and Swin-T stay selectable). The training backbone (VideoMAE) is unchanged; whether to change it is decided after this run.
+
+## D-053 — Exp 3 at V-JEPA 2.1's own input size, upsampled beyond its grid
+
+- **Date:** 2026-12-14
+- **Branch:** `training_notebook`
+- **Decision:** Monzir: use the best input resolution for the backbone and test the upsamplers beyond the backbone's own output grid. Stage 1: backbone alone with the paper's settings on 30 clips (target 0.687), fed per frame and as 16-frame clips. Stage 2: bilinear / AnyUp 2D / AnyUp3D at 4× the grid on 5 clips, AnyUp3D 4 feature frames per call, two GPUs. New notebook (assistant's choice) because the matching protocol differs from T13's.
+- **Where:** T16; `experiments/exp3_vjepa_upsampling.ipynb`, `anyup/exp3_highres.py`, `anyup/davis.py` (`propagate_labels_local`), `anyup/backbones.py`, `tests/test_exp3_highres.py`.
+- **Affects:** D-052 (its 448² setting stays in `exp3_label_propagation.ipynb`; scores of the two notebooks are not comparable). If stage 1 reproduces the paper, this can replace the T13 protocol (to decide).
