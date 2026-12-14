@@ -344,3 +344,111 @@ class DINOv2Adapter(BackboneAdapter):
 
     def _extra_meta(self):
         return dict(variant=self.variant, timm_name=self.timm_name)
+
+
+# ---------------------------------------------------------------------------
+# V-JEPA 2.1 (T16)
+# ---------------------------------------------------------------------------
+
+VJEPA_REPO   = "https://github.com/facebookresearch/vjepa2.git"
+VJEPA_COMMIT = "204698b45b3712590f06245fbfba32d3be539812"     # pinned: the encoder code below was read at this commit
+VJEPA_URL    = "https://dl.fbaipublicfiles.com/vjepa2"
+
+
+def _fetch_vjepa_code(dest: str) -> None:
+    """Official encoder code at VJEPA_COMMIT into `dest` (skipped if already there)."""
+    import subprocess
+    from pathlib import Path
+    if (Path(dest) / "app" / "vjepa_2_1" / "models" / "vision_transformer.py").exists():
+        head = subprocess.run(["git", "-C", dest, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        if head != VJEPA_COMMIT:
+            raise RuntimeError(f"{dest} is at commit {head or '?'}, expected {VJEPA_COMMIT}: delete the folder and run again")
+        return
+    subprocess.run(["git", "init", "-q", dest], check=True)
+    subprocess.run(["git", "-C", dest, "fetch", "-q", "--depth", "1", VJEPA_REPO, VJEPA_COMMIT], check=True)
+    subprocess.run(["git", "-C", dest, "checkout", "-q", "FETCH_HEAD"], check=True)
+
+
+def _fetch_vjepa_weights(url: str, path: str) -> None:
+    """Download to `path` through a .part file, so an interrupted download is never taken for a complete one."""
+    from pathlib import Path
+    p = Path(path)
+    if p.exists():
+        return
+    p.parent.mkdir(parents=True, exist_ok=True)
+    part = p.with_suffix(".part")
+    print(f"V-JEPA 2.1: downloading {url} → {p}")
+    torch.hub.download_url_to_file(url, str(part))
+    part.rename(p)
+
+
+@register("vjepa21")
+class VJEPA21Adapter(BackboneAdapter):
+    """
+    V-JEPA 2.1 video encoder (Meta, 2026), ViT-L/16 or ViT-B/16, tubelet 2, final-layer features.
+    16 frames → 8 feature frames; guide = frames[::2], as the VideoMAE adapter.
+
+    - Position: rotary, rescaled by the encoder itself to any grid (interpolate_rope=True). No table to resize.
+    - Not loaded with torch.hub: at VJEPA_COMMIT the official loader downloads from "http://localhost:8300".
+      The encoder is built with the same arguments as the official loader and gets its "ema_encoder" weights (strict).
+    - The ViT-L file is 5.2 GB (it also holds the optimizer and predictor); only the encoder (305 M) is read into memory.
+    """
+
+    # variant → (constructor, weight file, feature dim)
+    VARIANTS = {
+        "large": ("vit_large", "vjepa2_1_vitl_dist_vitG_384.pt", 1024),
+        "base":  ("vit_base",  "vjepa2_1_vitb_dist_vitG_384.pt", 768),
+    }
+    NUM_FRAMES = 16   # ↓ frames per call → tokens = 8·h·w. As in pretraining (16-frame clips) and as VideoMAE.
+                      #   Dependent: the video reader pads to it; AnyUp3D then gets 8 feature + 16 guide frames per call
+    patch_size = 16
+    temporal_stride = 2
+
+    def __init__(self, device="cuda", input_size=384, guide_size=None, variant: str = "large",
+                 cache_dir: str = "/tmp/vjepa21"):
+        super().__init__(device, input_size, guide_size)
+        if variant not in self.VARIANTS:
+            raise ValueError(f"variant must be one of {list(self.VARIANTS)}, got {variant!r}")
+        if any(s % self.patch_size for s in self.input_size):
+            raise ValueError(f"input_size {self.input_size} must be a multiple of patch {self.patch_size}")
+        self.variant = variant
+        arch, fname, self.feat_dim = self.VARIANTS[variant]
+        self.weights_url = f"{VJEPA_URL}/{fname}"
+        self.model = self._freeze(self._build(arch, f"{cache_dir}/code", f"{cache_dir}/{fname}"))
+
+    def _build(self, arch: str, code_dir: str, weights_path: str) -> nn.Module:
+        import sys
+        import warnings
+        _fetch_vjepa_code(code_dir)
+        if code_dir not in sys.path:
+            sys.path.append(code_dir)                       # the official code imports its top-level packages `app` and `src`
+        warnings.filterwarnings("ignore", message=".*sdp_kernel.*", category=FutureWarning)      # one per layer and call
+        warnings.filterwarnings("ignore", message=".*timm.models.layers.*", category=FutureWarning)
+        from app.vjepa_2_1.models import vision_transformer as vit
+        # arguments of src/hub/backbones.py `_make_vjepa2_1_model` (encoder part)
+        model = getattr(vit, arch)(
+            patch_size=self.patch_size, img_size=(384, 384), num_frames=64, tubelet_size=self.temporal_stride,
+            use_sdpa=True, use_SiLU=False, wide_SiLU=True, uniform_power=False, use_rope=True,
+            img_temporal_dim_size=1, interpolate_rope=True)
+        _fetch_vjepa_weights(self.weights_url, weights_path)
+        ckpt = torch.load(weights_path, map_location="cpu", weights_only=True, mmap=True)         # mmap: unused parts stay on disk
+        sd = {k.replace("module.", "").replace("backbone.", ""): v for k, v in ckpt["ema_encoder"].items()}
+        model.load_state_dict(sd, strict=True, assign=True)                                       # raises on any key / shape mismatch
+        return model
+
+    def _extract(self, x):
+        T = x.shape[0]
+        if T != self.NUM_FRAMES:
+            raise ValueError(f"{self.name} needs exactly {self.NUM_FRAMES} frames per chunk, got {T}")
+        h, w = self.input_size[0] // self.patch_size, self.input_size[1] // self.patch_size     # 28 × 28 at 448
+        t_out = T // self.temporal_stride                                                        # 8
+        tokens = self.model(x.permute(1, 0, 2, 3).unsqueeze(0))                                  # (1, 3, T, H, W) → (1, t_out·h·w, C)
+        if tuple(tokens.shape) != (1, t_out * h * w, self.feat_dim):
+            raise RuntimeError(f"{self.name}: encoder returned {tuple(tokens.shape)}, expected {(1, t_out * h * w, self.feat_dim)}")
+        if not torch.isfinite(tokens).all():
+            raise RuntimeError(f"{self.name}: NaN / Inf in the encoder output")
+        feats = tokens[0].reshape(t_out, h, w, -1).permute(0, 3, 1, 2)                           # (t_out, C, h, w), token order (t, h, w)
+        return feats, list(range(0, T, self.temporal_stride))                                    # first frame of each tubelet
+
+    def _extra_meta(self):
+        return dict(variant=self.variant, weights_url=self.weights_url, code_commit=VJEPA_COMMIT)

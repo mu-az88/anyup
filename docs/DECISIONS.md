@@ -551,3 +551,19 @@ Entry format:
 - **Decision:** Monzir asked for graphs and tests that show whether the training works and the setup should be kept. Notebook cell 8 runs `training/crop_report.py`: it tests the checkpoints on fixed clips against the AnyUp 2D start and bilinear. Every training step is logged to `logs/steps.csv`. The check limits are rules of thumb chosen by the assistant, not tuned.
 - **Where:** T15; `anyup/data/training/crop_report.py`, `crop_train.py`, `training/Train_3D_crop.ipynb`, `tests/test_crop_report.py`.
 - **Affects:** D-048 (adds to the check run; no change to the training step). D-028 (the monitor and its dashboard stay as they are).
+
+## D-051 — Exp 3 runs on Kaggle with the T15 step-3000 checkpoint (VideoMAE only)
+
+- **Date:** 2026-12-14
+- **Branch:** `training_notebook`
+- **Decision:** Monzir: test the step-3000 weights with Exp 3 before trying any training change. The notebook gets a Kaggle path next to the Colab one; results go to `/kaggle/working/exp3_<checkpoint name>/`. `BACKBONES` is set to VideoMAE only to keep the run short (assistant's choice; add `"swin_t"` back for the zero-shot run). Protocol settings unchanged (T13).
+- **Where:** T15; `experiments/exp3_label_propagation.ipynb` (cells 0–3, 6).
+- **Affects:** T13 (same Exp 3 settings; its first full GPU run). D-029 (Exp 3 now clones `training_notebook`).
+
+## D-052 — Exp 3 moves to a dense video backbone: V-JEPA 2.1 ViT-L
+
+- **Date:** 2026-12-14
+- **Branch:** `training_notebook`
+- **Decision:** Monzir: the Exp 3 backbone must be a video encoder that works for segmentation; V-JEPA 2.1 ViT-L chosen over RVM (JAX weights), ReferFormer's Video Swin (fine-tuned for text-prompted segmentation) and DINOv2 (image model). Frozen VideoMAE is weak at this task in the literature too (RVM paper: ViT-B 50.6 J&F vs DINOv2-S 62.4). First run: 5 clips, same 448² → 112² setting as VideoMAE.
+- **Where:** T16; `anyup/backbones.py` (`vjepa21`), `tests/test_vjepa21_adapter.py`, `experiments/exp3_label_propagation.ipynb`.
+- **Affects:** D-051 (the notebook's default backbone is now `vjepa21`, on 5 clips). T13 (VideoMAE and Swin-T stay selectable). The training backbone (VideoMAE) is unchanged; whether to change it is decided after this run.
