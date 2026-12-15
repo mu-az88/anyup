@@ -4,13 +4,12 @@ Why is V-JEPA 2.1 at 0.58 J&F in our Exp 3 code when its paper reports 0.687? (t
 Used by experiments/diagnostics/exp3_vjepa_diagnosis.ipynb. Each generator takes one clip and yields
 (run name, predicted masks) pairs; `run_clips` spreads the clips over the GPUs and scores the masks on the CPU.
 
-Suspect found while writing this: our frame-0 labels are read at the top-left pixel of each grid cell, which shifts every
-mask by half a cell (8 px at 30×54). All runs here read the cell centre, as the published code; the `…_oldlabels` runs
-keep the old way, so the difference is the cost of that bug.
+Answer (run of 2026-12-15): our frame-0 labels were read at the top-left pixel of each grid cell, which shifted every mask
+by half a cell (8 px at 30×54). With the cell centre, as the published code, V-JEPA reaches 0.684–0.693. The old way was
+removed afterwards (D-055), so the `…_oldlabels` runs of that day no longer exist here.
 
     control_runs   a timm backbone with a published score under the same protocol: tests OUR matching and scoring
     vjepa_runs     V-JEPA 2.1, one change at a time from the base run `image`.
-                   `image_oldlabels` = the 0.5844 run of 2026-12-14, `clip_oldlabels` = the 0.5413 one
     ceiling        ground-truth masks through the grid: the best score this grid allows
 """
 
@@ -159,12 +158,12 @@ def dinov3_notebook_masks(feats: torch.Tensor, ann0: np.ndarray, device, tau: fl
 
 
 @torch.no_grad()
-def ceiling_masks(gt: np.ndarray, grid: Tuple[int, int], sampling: str = "center") -> np.ndarray:
+def ceiling_masks(gt: np.ndarray, grid: Tuple[int, int]) -> np.ndarray:
     """GT of every frame → grid (nearest) → back to full size (bilinear, argmax): perfect matching at this grid."""
     M = int(gt[0].max()) + 1
     out = np.zeros_like(gt)
     for t, g in enumerate(gt):
-        lab = davis._label_maps_frame0(np.where(g < M, g, 0).astype(np.uint8), M - 1, *grid, sampling=sampling).view(1, M, *grid)
+        lab = davis._label_maps_frame0(np.where(g < M, g, 0).astype(np.uint8), M - 1, *grid).view(1, M, *grid)
         out[t] = F.interpolate(lab, size=g.shape, mode="bilinear", align_corners=False)[0].argmax(0).numpy()
     return out
 
@@ -173,15 +172,14 @@ def ceiling_masks(gt: np.ndarray, grid: Tuple[int, int], sampling: str = "center
 # The runs
 # ---------------------------------------------------------------------------
 
-def _ours(feats, ann0, device, n_frames, stride=1, labels="center", **setting) -> np.ndarray:
-    pred = davis.propagate_labels_local(feats, ann0, devices=[device], label_sampling=labels, **setting)
+def _ours(feats, ann0, device, n_frames, stride=1, **setting) -> np.ndarray:
+    pred = davis.propagate_labels_local(feats, ann0, devices=[device], **setting)
     return hold_frames(pred, n_frames, stride).numpy()
 
 
 def control_runs(name: str, model, src, gt, sizes: ClipSizes, device, batch: int = 4, amp: bool = False) -> Iterator[Run]:
     feats = timm_features(model, src, sizes, device, batch, amp)
     yield name, _ours(feats, gt[0], device, len(gt), **DINOV3)
-    yield f"{name}_oldlabels", _ours(feats, gt[0], device, len(gt), labels="corner", **DINOV3)
 
 
 def vjepa_runs(bb, src, gt, sizes: ClipSizes, device, batch: int = 8, context_frames: int = 8) -> Iterator[Run]:
@@ -194,10 +192,8 @@ def vjepa_runs(bb, src, gt, sizes: ClipSizes, device, batch: int = 8, context_fr
     C = layers.shape[1] // 4
     image = layers[:, 3 * C:]
     yield "ceiling", ceiling_masks(gt, sizes.grid)
-    yield "ceiling_oldlabels", ceiling_masks(gt, sizes.grid, "corner")
     # the base run, and the same features through the published matching code
     yield "image", _ours(image, gt[0], device, T, **PAPER)
-    yield "image_oldlabels", _ours(image, gt[0], device, T, labels="corner", **PAPER)
     yield "image_dinov3code", dinov3_notebook_masks(image, gt[0], device, **PAPER)
     # matching settings
     for name, change in MATCHING_VARIANTS.items():
@@ -215,7 +211,6 @@ def vjepa_runs(bb, src, gt, sizes: ClipSizes, device, batch: int = 8, context_fr
     set_sizes(bb, sizes)
     feats = native_features(backbone_chunks(bb, src))
     yield "clip", _ours(feats, gt[0], device, T, stride=2, **PAPER)
-    yield "clip_oldlabels", _ours(feats, gt[0], device, T, stride=2, labels="corner", **PAPER)
 
 
 # ---------------------------------------------------------------------------

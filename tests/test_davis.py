@@ -129,14 +129,14 @@ def test_save_mask_png_round_trip(root, tmp_path):
 # ─── label propagation vs Exp 3 ─────────────────────────────────────────────
 
 def _exp3_reference(root, clip):
-    """Exp 3 Cell 7 propagate_clip + build_label_maps_frame0 + load_ann, verbatim (comments trimmed)."""
+    """Exp 3 Cell 7 propagate_clip + build_label_maps_frame0 + load_ann, verbatim (comments trimmed), except the
+    frame-0 labels: cell centres (nearest-exact) instead of cv2.INTER_NEAREST (top-left pixel), D-055."""
     def load_ann(ann_path):
         return np.array(Image.open(ann_path))
 
     def build_label_maps_frame0(ann0_HW, n_objects, H, W):
-        ann_resized = cv2.resize(
-            ann0_HW, (W, H), interpolation=cv2.INTER_NEAREST
-        ).astype(np.int64)
+        ann_resized = F.interpolate(torch.from_numpy(ann0_HW)[None, None].float(), (H, W),
+                                    mode="nearest-exact")[0, 0].numpy().astype(np.int64)
         n_ch    = n_objects + 1
         N       = H * W
         label   = np.zeros((n_ch, N), dtype=np.float32)
@@ -184,7 +184,8 @@ def test_propagation_matches_exp3(root, T):
     got = davis.propagate_labels(feats, davis.load_annotation(ap[0]))
     assert got.dtype == torch.int64 and got.shape == (T, 8, 12)
     assert torch.equal(got, ref)
-    assert torch.equal(got[0], torch.from_numpy(davis.resize_labels(_gt(0), (8, 12))).long())   # frame 0 = GT
+    centres = F.interpolate(torch.from_numpy(_gt(0))[None, None].float(), (8, 12), mode="nearest-exact")[0, 0].long()
+    assert torch.equal(got[0], centres)                                                          # frame 0 = GT at the cell centres
 
 
 def test_propagation_kwargs_change_result(root):

@@ -154,21 +154,14 @@ def save_mask_png(mask, ref_ann_path: PathLike, out_path: PathLike) -> None:
 # Label propagation (Exp 3 Cell 7 propagate_clip, constants as kwargs)
 # ---------------------------------------------------------------------------
 
-def _label_maps_frame0(ann0_HW: np.ndarray, n_objects: int, H: int, W: int, sampling: str = "corner") -> torch.Tensor:
+def _label_maps_frame0(ann0_HW: np.ndarray, n_objects: int, H: int, W: int) -> torch.Tensor:
     """
-    Exp 3 build_label_maps_frame0: frame-0 GT → one-hot (n_objects+1, H*W) float32 at the feature grid.
-    sampling : which pixel of a grid cell gives its label. "corner" = cv2.INTER_NEAREST, the top-left one: shifts the
-               masks by half a cell (8 px at 30×54). "center" = the middle one, as the published code (nearest-exact).
+    Frame-0 GT → one-hot (n_objects+1, H*W) float32 at the feature grid. Each grid cell takes the label of its CENTRE
+    pixel (nearest-exact), as the published code (DINOv3 tracking notebook). D-055: the old cv2.INTER_NEAREST read the
+    top-left pixel, which shifted every mask by half a cell (8 px at 30×54) and cost up to 0.10 J&F (T16 diagnosis).
     """
-    if sampling == "corner":
-        ann_resized = cv2.resize(
-            ann0_HW, (W, H), interpolation=cv2.INTER_NEAREST
-        ).astype(np.int64)                  # (H, W)
-    elif sampling == "center":
-        ann_resized = F.interpolate(torch.from_numpy(ann0_HW)[None, None].float(), (H, W),
-                                    mode="nearest-exact")[0, 0].numpy().astype(np.int64)            # (H, W)
-    else:
-        raise ValueError(f"sampling must be 'corner' or 'center', got {sampling!r}")
+    ann_resized = F.interpolate(torch.from_numpy(np.ascontiguousarray(ann0_HW))[None, None].float(), (H, W),
+                                mode="nearest-exact")[0, 0].numpy().astype(np.int64)                # (H, W)
 
     n_ch    = n_objects + 1                 # background channel + one per object
     N       = H * W
@@ -251,8 +244,7 @@ def propagate_labels(feats: torch.Tensor, ann0: np.ndarray, tau: float = TAU, to
 @torch.no_grad()
 def propagate_labels_local(feats: torch.Tensor, ann0: np.ndarray, tau: float = 0.2, top_k: int = 5, n_last: int = 15,
                            radius: Optional[float] = None, tile: int = 32, devices=None,
-                           out_size: Optional[Tuple[int, int]] = None, minmax: bool = True,
-                           label_sampling: str = "corner") -> torch.Tensor:
+                           out_size: Optional[Tuple[int, int]] = None, minmax: bool = True) -> torch.Tensor:
     """
     Label propagation with a circular search window, as facebookresearch/dinov3 notebooks/segmentation_tracking.ipynb
     (context = frame 0 + the last n_last frames; soft labels are propagated, upsampled to out_size, min-max scaled per
@@ -264,7 +256,6 @@ def propagate_labels_local(feats: torch.Tensor, ann0: np.ndarray, tau: float = 0
     radius   : window radius in cells of THIS grid (12 at 30×54 = 48 at 120×216); None = whole frame
     devices  : e.g. ["cuda:0", "cuda:1"]: query tiles are shared out, same result. None = [feats.device]
     out_size : size of the returned masks; None = ann0's size
-    label_sampling : see _label_maps_frame0; "center" = as the published code
     Returns  : (T, *out_size) uint8 ids on the CPU; frame 0 = the GT.
 
     Memory per device: (2 + n_last)·C·H·W floats of context (≈ 1.7 GiB at C 1024, 120×216, n_last 15) plus one
@@ -280,7 +271,7 @@ def propagate_labels_local(feats: torch.Tensor, ann0: np.ndarray, tau: float = 0
     out_size = tuple(out_size) if out_size is not None else ann0.shape
     n_ch = int(ann0.max()) + 1                                                   # +1 for background
     pad = max(H, W) if radius is None else int(np.ceil(radius))                  # cells around a tile that its window can reach
-    lab0 = _label_maps_frame0(ann0, n_ch - 1, H, W, label_sampling).view(n_ch, H, W)
+    lab0 = _label_maps_frame0(ann0, n_ch - 1, H, W).view(n_ch, H, W)
 
     slots = min(T, 1 + n_last)                                                   # slot 0 = frame 0, the rest a ring of the last n_last
     ctx_f = [torch.empty(slots, C, H, W, device=d) for d in devs]                # ↓ n_last, H, W → context memory

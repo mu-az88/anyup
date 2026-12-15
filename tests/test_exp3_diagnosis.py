@@ -57,22 +57,22 @@ def test_published_code_agrees_with_ours():
     s = dict(tau=0.2, top_k=5, n_last=4, radius=3)
     theirs = dg.dinov3_notebook_masks(feats, ann, "cpu", **s)[:, 2::4, 2::4]                              # nearest: cell values
     # same small masks when ours is also left at the grid with min-max
-    ours = davis.propagate_labels_local(feats, ann, out_size=(8, 12), label_sampling="center", **s).numpy()
+    ours = davis.propagate_labels_local(feats, ann, out_size=(8, 12), **s).numpy()
     assert theirs[1:].any() and (theirs[1:] == ours[1:]).mean() > 0.98
 
 
-def test_label_sampling():
-    # pixel value = its row index: 64 rows → 4 cells of 16. Corner reads rows 0, 16, …; centre 8, 24, …
+def test_label_sampling_reads_cell_centres():
+    # pixel value = its row index: 64 rows → 4 cells of 16. Centres are rows 8, 24, … (the old top-left way: 0, 16, …)
     ann = np.repeat(np.arange(64, dtype=np.uint8)[:, None], 96, 1)
-    rows = lambda how: davis._label_maps_frame0(ann, 63, 4, 6, how).argmax(0).view(4, 6)[:, 0].tolist()
-    assert rows("corner") == [0, 16, 32, 48] and rows("center") == [8, 24, 40, 56]
+    rows = davis._label_maps_frame0(ann, 63, 4, 6).argmax(0).view(4, 6)[:, 0].tolist()
+    assert rows == [8, 24, 40, 56]
 
 
 def test_ceiling():
     gt = np.zeros((3, 64, 96), np.uint8)
     gt[:, 18:42, 26:58] = 1
     iou = lambda p: ((p > 0) & (gt > 0)).sum() / ((p > 0) | (gt > 0)).sum()
-    assert iou(dg.ceiling_masks(gt, (8, 12))) > iou(dg.ceiling_masks(gt, (8, 12), "corner")) + 0.05
+    assert iou(dg.ceiling_masks(gt, (8, 12))) > 0.7          # 0.76 with centres (0.44 with the old top-left way)
 
 
 def test_all_runs_and_scoring(bb, tmp_path):
@@ -88,8 +88,8 @@ def test_all_runs_and_scoring(bb, tmp_path):
     dg.run_clips(tmp_path, names, ["cpu"], {"cpu": lambda s, g: dg.vjepa_runs(bb, s, g, SZ, "cpu")}, results, 1, done.append)
     assert sorted(done) == names
     rows = {r["run"]: r for r in dg.table(results, names)}
-    assert set(rows) == {"ceiling", "ceiling_oldlabels", "image", "image_oldlabels", "image_dinov3code", "image_block18",
-                         "image_4blocks", "image_halfrate", "pair", "context_fullrate", "clip", "clip_oldlabels",
+    assert set(rows) == {"ceiling", "image", "image_dinov3code", "image_block18",
+                         "image_4blocks", "image_halfrate", "pair", "context_fullrate", "clip",
                          *(f"image_{k}" for k in dg.MATCHING_VARIANTS)}
     assert all(0 <= r["JF"] <= 1 for r in rows.values())
     assert rows["ceiling"]["JF"] >= rows["image"]["JF"]

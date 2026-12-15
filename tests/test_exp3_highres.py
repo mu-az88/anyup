@@ -6,7 +6,8 @@ import torch.nn.functional as F
 
 from anyup import davis
 from anyup.backbones import BackboneOutput
-from anyup.exp3_highres import clip_sizes, hold_frames, upsample_clip
+from anyup.backbones import IMAGENET_MEAN, IMAGENET_STD, normalize_frames, resize_frames
+from anyup.exp3_highres import clip_sizes, frame_chunks, hold_frames, upsample_clip
 from anyup.model import AnyUp
 from anyup.upsamplers import ANYUP3D_ARCH, UpsamplerLoader
 from anyup.video import TensorSource
@@ -105,3 +106,25 @@ def test_upsample_clip_anyup3d(tmp_path):
     video = torch.rand(19, 3, 32, 48)
     out = upsample_clip(up, _chunks(video, 4, 6, (8, 12)), TensorSource(video), (8, 12), frames_per_call=4)
     assert out.shape == (10, C, 8, 12) and torch.isfinite(out).all()
+
+
+def test_frame_chunks_and_anyup3d_guides(tmp_path):
+    """One feature per frame (context_fullrate): guide 1:1 (tubelet 1) or each frame twice (repeat_guide)."""
+    torch.manual_seed(0)
+    torch.save({"anyup": AnyUp(**ANYUP3D_ARCH).state_dict(), "global_step": 1}, tmp_path / "a.pth")
+    up = UpsamplerLoader.load("anyup3d", ckpt_path=str(tmp_path / "a.pth"), device="cpu", q_chunk_size=64)
+    video, feats = torch.rand(7, 3, 32, 48), torch.randn(7, C, 4, 6)
+    src = TensorSource(video)
+    chunks = frame_chunks(feats, src, (8, 12))
+    want = normalize_frames(resize_frames(video, (8, 12)), IMAGENET_MEAN, IMAGENET_STD)
+    assert len(chunks) == 1 and chunks[0].meta["frame_index"] == list(range(7)) and torch.allclose(chunks[0].guide, want)
+    with pytest.raises(RuntimeError, match="one each"):
+        frame_chunks(feats[:6], src, (8, 12))
+    single = upsample_clip(up, chunks, src, (8, 12), frames_per_call=4, tubelet=1)
+    rep = upsample_clip(up, chunks, src, (8, 12), frames_per_call=4, tubelet=2, repeat_guide=True)
+    assert single.shape == rep.shape == (7, C, 8, 12) and torch.isfinite(single).all() and torch.isfinite(rep).all()
+    # frame 3 alone with the guide (f3, f3): the same as calling the model directly
+    rep1 = upsample_clip(up, chunks, src, (8, 12), frames_per_call=1, tubelet=2, repeat_guide=True)
+    g = want[[3, 3]].permute(1, 0, 2, 3).unsqueeze(0)                                       # (1, 3, 2, 8, 12)
+    ref = up.model(g, feats[3:4].permute(1, 0, 2, 3).unsqueeze(0), output_size=(8, 12), q_chunk_size=64)[0, :, 0]
+    assert torch.allclose(rep1[3], ref, atol=1e-5)

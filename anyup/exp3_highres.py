@@ -61,9 +61,22 @@ def native_features(chunks: List[BackboneOutput]) -> torch.Tensor:
     return torch.cat([c.features for c in chunks])          # (K, C, h, w)
 
 
+def frame_chunks(feats: torch.Tensor, src, guide_hw: Tuple[int, int]) -> List[BackboneOutput]:
+    """
+    One feature per video frame (e.g. exp3_diagnosis.vjepa_repeated, "context_fullrate") → one chunk on the CPU,
+    with ImageNet-normalized guides at guide_hw, as the backbone adapters make them. CPU memory: T·3·gH·gW floats.
+    """
+    if len(feats) != len(src):
+        raise RuntimeError(f"{src.name}: {len(feats)} feature frames for {len(src)} video frames, expected one each")
+    guide = torch.cat([normalize_frames(resize_frames(src.get(range(a, min(a + 16, len(src)))).float(), guide_hw),
+                                        IMAGENET_MEAN, IMAGENET_STD) for a in range(0, len(src), 16)])   # (T, 3, gH, gW)
+    meta = dict(frame_index=list(range(len(src))), temporal_stride=1, grid=tuple(feats.shape[-2:]))
+    return [BackboneOutput(feats.cpu(), guide, meta)]
+
+
 @torch.no_grad()
 def upsample_clip(up, chunks: List[BackboneOutput], src, out_hw: Tuple[int, int], frames_per_call: int = 4,
-                  tubelet: int = 2) -> torch.Tensor:
+                  tubelet: int = 2, repeat_guide: bool = False) -> torch.Tensor:
     """
     Every feature frame of the clip upsampled to out_hw, at most frames_per_call per call → (K, C, H, W) on the CPU.
 
@@ -71,7 +84,9 @@ def upsample_clip(up, chunks: List[BackboneOutput], src, out_hw: Tuple[int, int]
                       2 · 128 · C · frames · h·w floats (C 1024, 4 frames, 30×54: ≈ 6.2 GiB; 8 frames: 12.4).
                       Dependent: out_hw, the upsampler's q_chunk_size.
     tubelet         : video frames per feature frame. 2 → AnyUp3D gets both video frames of each tubelet as its guide,
-                      as in training (the last frame repeats at the clip end).
+                      as in training (the last frame repeats at the clip end). 1 → one guide frame per feature frame.
+    repeat_guide    : with tubelet 2, AnyUp3D gets frame f twice (f, f) instead of (f, f+1): for one-feature-per-frame
+                      features made from repeated frames (context_fullrate), keeping the 2:1 guide ratio of training.
     """
     K = sum(c.features.shape[0] for c in chunks)
     out = torch.empty(K, chunks[0].features.shape[1], *out_hw)
@@ -80,7 +95,7 @@ def upsample_clip(up, chunks: List[BackboneOutput], src, out_hw: Tuple[int, int]
         for a in range(0, c.features.shape[0], frames_per_call):
             feats, fidx = c.features[a:a + frames_per_call], c.meta["frame_index"][a:a + frames_per_call]
             if up.name == "anyup3d" and tubelet == 2:
-                gidx = [g for f in fidx for g in (f, min(f + 1, n_frames - 1))]                       # 2k video frames
+                gidx = [g for f in fidx for g in ((f, f) if repeat_guide else (f, min(f + 1, n_frames - 1)))]   # 2k video frames
                 guide = resize_frames(src.get(gidx).to(up.device, torch.float32), out_hw)
                 guide = normalize_frames(guide, IMAGENET_MEAN, IMAGENET_STD)                          # (2k, 3, H, W)
                 res = up.model(guide.permute(1, 0, 2, 3).unsqueeze(0),                                # (1, 3, 2k, H, W) guide first
