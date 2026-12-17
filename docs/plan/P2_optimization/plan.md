@@ -34,7 +34,7 @@
 - Photometric data augmentation as in AnyUp 2D (we use flips only). Later, as a separate task.
 - The T06_training implementation, with the settings agreed from T14: now T15 (new notebook `training/Train_3D_crop.ipynb`, not `Train_3D_full.ipynb`).
 - **Hyperparameter tuning, after the T15 check run shows the training works** (Monzir, 2026-12-12: "note all the hyperparameters that need tuning in the next plan"). Candidates, with their T15 values:
-  - loss weights: reconstruction 1.0, input consistency 0.1 (AnyUp 2D uses 0: `downsampling_regularization`), self-consistency 0.1, temporal 0.2 (R1, D-036, was never run);
+  - loss weights: reconstruction 1.0, input consistency 0.1 (AnyUp 2D uses 0: `downsampling_regularization`), self-consistency 0.1, temporal 0.2 (R1, D-036, was never run; cancelled 2026-12-17, D-059). _Temporal λ: Muaaz plans it as T09_training, after his temporal-loss review T08_training; tuning comes later, owner (his T09 or this list) not decided yet;_
   - temporal-loss warm-up (T15 O3), learning rate 2e-4, its schedule (`T_max`), weight decay 1e-4, grad clip 1.0;
   - self-consistency variant `guide` vs `feat`, and the guide augmentation strength (AnyUp 2D's `augmentation_strength` 1.0);
   - K (crops per clip, 4), zoom r (2; r 3 / 4 fit with checkpointing, T14), T (4) and the self-consistency size if T grows;

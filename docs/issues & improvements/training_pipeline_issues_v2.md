@@ -59,6 +59,7 @@ All numbers below were read from the task files, `results/T15/kaggle_20261213/` 
 - First data point from the T15 run at λ = 0.2: weighted temporal / rec, median over steps 1000–3000, = **0.31** (T01's target band 0.1–0.3). So 0.2 is at the top of the band, not far off.
 - But the student changes over time only **0.37×** as much as the teacher at step 3000. It is still smoother than the target, even with the dynamics loss.
 - _Suggestion:_ before raising or lowering λ, check B2: the 0.06× start may be what holds motion down.
+- **2026-12-17 (D-059):** Muaaz cancels R1 and opens **T08_training** (temporal loss review against related work: at T = 4 the loss sees one tubelet pair per window; motion 0.37×) and **T09_training** (λ tuning, last, after T08). λ tuning comes later; who owns the temporal λ (his T09 or the P2 tuning list) is not decided yet.
 
 ### B5. Training windows cover very little time
 
@@ -70,6 +71,7 @@ All numbers below were read from the task files, `results/T15/kaggle_20261213/` 
 
 - **Decision (Monzir):** `weights/anyup_paper.pth` (AnyUp 2D's original paper checkpoint) is the only 2D file, for the training init, the tests and the experiment baseline. `anyup_2d.pth` and `anyup_multi_backbone.pth` are deleted; `anyup3d_init.pth` (built from multi-backbone, D-013) is deleted and is regenerated from the paper file by `tests/conftest.py` on the next test run. Both files have the same 73 tensor names and shapes, so `load_init` is unchanged.
 - Consequence: the T15 check run (step 3000) started from the multi-backbone weights; the next run starts from the paper weights. So the next run's init matches the Exp 3 AnyUp 2D baseline (0.766), but it is not a like-for-like repeat of `t15_check_01`.
+- **Muaaz's review (2026-12-17, D-059)** raised the same point at `d03152e` (before D-058). Resolved by D-058. The inference-only comparison of the two files on Exp 3 was not run (S30): `t15_check_01` counts only as a development / debug run, and the next training run starts from the paper weights.
 - Note for B1: upstream AnyUp says the multi-backbone weights generalize better to unseen backbones (README, [11/25]). Exp 3 runs AnyUp 2D (paper weights) on V-JEPA 2.1, which neither was trained on.
 
 Background (open since 2026-12-13):
@@ -100,6 +102,10 @@ Background (open since 2026-12-13):
 | C4 | GradScaler (S15) | Harmless now (A, B2). Optional removal. |
 | C5 | Old notebook leftovers | S16 (smoke test), v1 B3 / B4, batch 1, 2× blur scheme. Only relevant if `Train_3D_full.ipynb` is run again as the 2× baseline (an ablation row). _Suggestion:_ leave as is until then. |
 | C6 | Ablations not run | Temporal loss on / off; `sc` guide vs feat; `windows_per_clip` 1 vs 2; old 2× scheme vs crop-as-target; Inter4K with / without augmentation (S23). All need a working model first. |
+| C8 | DDP hang when one rank's whole batch fails to decode (Muaaz's review, finding 1) | That rank skips the step alone, the other waits in the all-reduce until the 30-min timeout. **Muaaz fixes it** (one "batch OK" all-reduce per step, all ranks skip together, + DDP test). Must be in before the long run. |
+| C9 | Stale `REPO_BRANCH = "training_notebook"` (review, finding 3) | `Train_3D_crop.ipynb`, `exp3_label_propagation.ipynb`, `exp3_vjepa_upsampling.ipynb` → `main`. **Muaaz fixes it.** |
+| C10 | Val clips repeated on 2 GPUs if the val count is odd (review, finding 5) | **Fixed 2026-12-17:** an odd val split is refused at startup; `validate` warns if skipped videos make it uneven. 100 / 2 is even now. |
+| C11 | `RandomSolarize(threshold=0.9)` on uint8 inverts nearly every pixel (p 0.05) (review, finding 6) | **Kept as is** (Monzir): identical to AnyUp 2D's guide augmentation. |
 | C7 | Temporal correctness metric | The report's "motion vs teacher" is a start; the flow-warped consistency metric (`docs/paper_gaps_review.md` §3.3) is still missing (S21). |
 
 ---
@@ -114,7 +120,7 @@ Background (open since 2026-12-13):
 | T06_training Q1–Q16 | Crop-as-target design (Muaaz's provisional answers) | **Superseded** by T14 / T15. Final values: r 2, guide 224, teacher 224, K 4, grid-aligned crops (Q6 kept), sc `guide`, all losses on, init 2D, validation at r 2 on the Inter4K val split (Q8 / Q8b / Q16: no r = 4 validation set), no synthetic-2× switch (Q9: the old notebook is the 2× baseline instead). Q2b (r sampling) and Q13 / Q14 (672 px frames) no longer apply. |
 | T07_training Q14 | Inter4K split | **Answered:** `inter4k_split(root, seed=0)` is used by the new pipeline (800 / 100 / 100). |
 | T15 log | Which 2D weights (init vs baseline) | **Answered 2026-12-17:** `anyup_paper.pth` only (B6, D-058). |
-| T15 Done When | Judge the loss curves with Monzir; Muaaz's review of T06 | **Still open.** |
+| T15 Done When | Judge the loss curves with Monzir; Muaaz's review of T06 | Muaaz's review **done** (2026-12-17, D-059; T06_training closed). Judging the loss curves: still open. |
 | S11 | T = 16 stage | **Still valid, harder now:** T = 8 already doesn't fit at AnyUp 2D's resolutions on a T4 (D-047). |
 | S12 | Exp 2 frame spacing vs training | **Changed:** training now uses consecutive frames at 30 fps (D-042). Still to check before any Exp 2 run. |
 | S13 | `window_t` for evaluation | **Still open** (C1). |
@@ -126,5 +132,5 @@ Background (open since 2026-12-13):
 
 1. Per-frame AnyUp 2D row in the report (B2; B6 is decided). Cheap; it changes how every later number is read.
 2. A short run with V-JEPA 2.1 as the teacher, judged with Exp 3 on a few clips (B1). This tells whether the gap is the backbone.
-3. Then the tuning list (P2 plan): λ_sc (B3), temporal span / `data_fps` (B5), r (B7), λ_temp (B4).
-4. The long run on a paid GPU, with checkpoint retention (C2).
+3. Then the tuning list (P2 plan): λ_sc (B3), temporal span / `data_fps` (B5), r (B7), λ_temp (B4; Muaaz's T08_training / T09_training).
+4. The long run on a paid GPU, with checkpoint retention (C2) and Muaaz's C8 / C9 fixes merged first.

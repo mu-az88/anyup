@@ -619,3 +619,11 @@ Entry format:
 - **Not changed:** history (earlier DECISIONS entries, task logs, `results/`), `train_3d_full.py` (read-only snapshot, D-012), `trash can/`, and `README.md` (upstream AnyUp's text about its torch.hub models).
 - **Where:** the files above; `docs/issues & improvements/training_pipeline_issues_v2.md` B6; T15 log.
 - **Affects:** D-013 (the init test file is regenerated from the paper weights). D-011 (test default 2D file). T15 / D-048 Q8 (init file): `t15_check_01` started from the multi-backbone weights, the next run from the paper weights, which are also the Exp 0–3 AnyUp 2D baseline (`anyup/upsamplers.py`). Not run here: pytest and an init load (no torch on this machine); the next Kaggle smoke test (cell 5) loads the new init.
+
+## D-059 — Muaaz's T15 code review applied; T06_training closed
+
+- **Date:** 2026-12-17
+- **Branch:** `main` (uncommitted)
+- **Decision:** Muaaz reviewed T15's code at `d03152e` (geometry, ordering, augmentation list, `out_proj` freeze, training loop: correct). Monzir's answers to the six findings: (1) DDP bad-batch hang and (3) stale `REPO_BRANCH` in three notebooks: **Muaaz fixes them** (his branch). (2) init ≠ baseline: already resolved by D-058; the two-file comparison is skipped (S30) and `t15_check_01` is a development / debug run only. (4) per-item re-seed with `num_workers=0`: not applicable, training always uses loader workers; no change. (5) odd val count on 2 GPUs: **fixed** (startup error; warning in `validate`). (6) `RandomSolarize(0.9)`: kept, identical to AnyUp 2D. T06_training → done. Also from Muaaz: R1 (T01_training Step 6) cancelled; he opens T08_training (temporal loss review) and T09_training (λ tuning, after T08); λ tuning comes later, its owner is not decided yet.
+- **Where:** `anyup/data/training/crop_train.py`; T15 log; T06_training; T01_training log; Muaaz's `plan.md`; P2 `plan.md` (tuning list); `docs/issues & improvements/training_pipeline_issues_v2.md` (B4, B6, C8–C11, D, E); S30.
+- **Affects:** D-057 (the open "T15 code review that closes T06_training" is done). D-058 (finding 2 confirms it; S30 added). D-036 / D-048: R1 is now cancelled, not only "no longer applies". Not run: pytest (no torch on this machine).

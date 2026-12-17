@@ -280,7 +280,11 @@ def validate(cfg, teacher, student, names, rank, world, device, amp_dtype, log=p
     student.eval()
     gen = torch.Generator().manual_seed(cfg.seed + 12345)
     sums, n = {}, 0
-    for i, batch in enumerate(_loader(cfg, names, False, 0, rank, world)):
+    val_loader = _loader(cfg, names, False, 0, rank, world)
+    if world > 1 and len(val_loader.dataset) % world and rank == 0:   # videos skipped at load can make it odd
+        log(f"[val] WARNING: {len(val_loader.dataset)} val clips over {world} GPUs: "
+            f"{world - len(val_loader.dataset) % world} clip(s) repeated, val mean slightly biased")
+    for i, batch in enumerate(val_loader):
         if batch["video"] is None:
             continue
         view, f0, clip_idx, _ = _batch_inputs(batch, cfg, device)
@@ -369,6 +373,9 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
         model = DDP(student, device_ids=[device.index] if device.type == "cuda" else None)
 
     split = _split_names(cfg, files)
+    if world > 1 and len(split["val"]) % world:                         # T15 review, finding 5
+        raise ValueError(f"[train] {len(split['val'])} val videos do not split evenly over {world} GPUs: "
+                         f"DistributedSampler would repeat clips and bias the val mean. Change the split or GPU count.")
     guide_aug = cs.build_guide_augment(cfg.aug_strength) if cfg.sc == "guide" else None
     writer = mon = None
     if main:

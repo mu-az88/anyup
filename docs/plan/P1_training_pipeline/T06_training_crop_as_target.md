@@ -5,7 +5,7 @@
 | Task ID | T06_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `feat/t06-crop-as-target` (from `main` `f6b3527`) |
-| Status | implemented by Monzir's T15 (`docs/plan/P2_optimization/T15_crop_training_notebook.md`, D-048); T15 check run done (D-056); closed when T15 is done. Muaaz: review what Monzir did |
+| Status | done (2026-12-17, D-059): implemented by Monzir's T15 (`docs/plan/P2_optimization/T15_crop_training_notebook.md`, D-048), check run done (D-056), reviewed by Muaaz |
 | Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. D-036 (2026-12-02): one change per run; the real T06 run is R3, after R1 (T01 Step 6) and R2 (new data, 2× scheme, also the ablation baseline). Implementing and testing T06 needs neither. |
 | Blocks | — |
 
@@ -274,3 +274,4 @@ _Updated live during implementation. Per step: what changed, files touched, test
   - **Replaced by T14 / T15 values:** Q1 (data: Inter4K 1080p, not a small sample); Q2 r {2, 3} → **r = 2 fixed** (r = 3 / 4 fit with checkpointing, on the P2 tuning list); Q3 guide 224 (as answered); Q4 teacher 224 (as answered); Q5 K = 2 → **K = 4**; Q8 / Q8b / Q16 validation at r = 4 on a separate ≥ 1080p set → **r = 2 on the Inter4K val split, one validation only**; Q9 config switch in `Train_3D_full.ipynb` → **a new script** (`crop_train.py`), the old notebook stays as the 2× baseline; Q15 UCF-101 debug run → Kaggle smoke test on Inter4K.
   - **No longer apply:** Q2b (one r only); Q13 / Q14 (672 px frames: the loader now gives a 448 view, aspect kept, random square crop); the planned modules `crop_target.py` / `video_folder.py` (built instead as `crop_step.py` and the Inter4K loader).
   - **Still open for Muaaz:** the review of T15's code (`anyup/data/training/crop_step.py`, `crop_train.py`, `training/train_crop.py`); then this task closes with T15.
+- **2026-12-17: Muaaz's review of T15 done; task closed (D-059).** Reviewed at `main` `d03152e`: geometry, ordering, augmentation list, `out_proj` freeze and the training loop check out. Six findings; outcomes in the T15 log (2026-12-17): Muaaz fixes the DDP bad-batch hang (1) and the stale `REPO_BRANCH` (3); (2) already resolved by D-058 (S30); (4) not applicable; (5) fixed in T15's code; (6) kept as is. Status → done (Monzir).

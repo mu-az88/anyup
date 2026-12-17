@@ -119,6 +119,7 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
 - **Guide augmentation:** output shape and dtype; reproducible with a seed; the same draw on every frame. For example, with identical input frames all output frames are identical apart from the per-pixel Gaussian noise (checked with noise switched off). With the augmentations switched off it gives the plain resized and normalized guide.
 - **Loader:** with the option off, the items are identical to today's `InterChunkDataset` (so `Train_3D_full.ipynb` is unchanged); with it on, `win_f0` stays within 0 … 16 − T and is even (tubelet-aligned).
 - **Validation:** two calls on the same weights give the same loss.
+- **Val split (review finding 5):** with world > 1, an odd val split is refused at startup.
 - **DDP (CPU, gloo, tiny teacher, 2 processes):** weights are identical on both ranks after 3 steps.
 - **Resume:** 4 steps straight equals 2 steps + save + resume + 2 steps (same loss at step 4, max |Δ weights| = 0 on CPU).
 - **Kaggle smoke (cell 4):** s/step and peak GiB per GPU, compared with T14's 8.33 s and 8.5 GiB.
@@ -128,7 +129,7 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
 - Steps 1–6 are done, all tests pass, and the CPU DDP run is OK.
 - Kaggle smoke test: both GPUs run, the peak is ≤ 13 GiB per GPU, and no NaN.
 - The ~3000-step check run is done, its results are in `results/T15/`, and the loss curves have been judged with Monzir (each term goes down, validation follows, no NaN or OOM).
-- T06_training is closed, both Task Index rows are in sync, and the DECISIONS entry is written.
+- T06_training is closed, both Task Index rows are in sync, and the DECISIONS entry is written. _(2026-12-17: Muaaz's review done, T06_training closed, D-059.)_
 
 ## Implementation Log
 
@@ -219,3 +220,14 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
   - Not verified: GPU memory and time of the full 30-clip run; the visuals cell (off).
 - **2026-12-15, Exp 3 result for the step-3000 checkpoint (from T16, D-056):** on V-JEPA 2.1 480p → 120×216 (28 DAVIS clips, mean of per-clip J&F), AnyUp3D 0.680 vs AnyUp 2D 0.766 and the backbone alone 0.751; AnyUp3D is better than AnyUp 2D on 2/28 clips and loses most at boundaries (F). The evaluation itself now reproduces published scores (label bug fixed, D-055), so the gap is the model. Input for judging the loss curves and the next run.
 - **2026-12-17, 2D weights decided (D-058, the open question of 2026-12-13).** Monzir: use the original paper checkpoint only. `CropTrainConfig.model_ckpt_2d` and notebook cell 2 → `weights/anyup_paper.pth`; `weights/anyup_2d.pth`, `anyup_multi_backbone.pth` and `anyup3d_init.pth` deleted (`git rm`). Checked without torch (pickle read): paper and multi-backbone have the same 73 tensor names and shapes, so `load_init` works unchanged. Not run: the init load and the tests (no torch on this machine). `t15_check_01` started from the multi-backbone weights (its `cfg.json`), so the next run's init differs from it.
+- **2026-12-17, Muaaz's code review of T15 (at `main` `d03152e`; D-059).** He read `crop_step.py`, `crop_train.py`, `clip_dataset.py`, `train_crop.py` and `Train_3D_crop.ipynb` (code only, not the run results). **Checked and correct:** crop offsets move in 16 px steps (one output cell), so each target lines up with its output slice; windows, clips and augmented guides keep the same order, and the guide augmentation comes after the flip; the augmentation list is identical to AnyUp 2D's `build_augmentation_transform`; the `out_proj` freeze; gradient clipping after `unscale_`, resume, checkpoint key `"anyup"`. Tests: 44 pass on his CPU; 5 fail on Windows only (console encoding, forkserver, torchrun without libuv). Findings, and what was done (Monzir's answers):
+  1. **DDP hang when one rank's whole batch fails to decode** (`crop_train.py`, the `batch["video"] is None` → `continue`): that rank skips the step, and the other waits in the gradient all-reduce until the 30-min timeout. **Muaaz fixes it** (one-value "batch OK" all-reduce per step, all ranks skip together; plus a DDP test case). Must be in before the long run.
+  2. **Init weights ≠ the AnyUp 2D baseline:** already resolved by D-058 (`anyup_paper.pth` for both), which came after the reviewed commit. His suggested comparison of the two 2D files was not run → **S30**. `t15_check_01` (started from the multi-backbone weights) counts as a development / debug run only, not a valid training run; the next training run starts from the paper weights.
+  3. **Stale `REPO_BRANCH = "training_notebook"`** in `Train_3D_crop.ipynb`, `exp3_label_propagation.ipynb`, `exp3_vjepa_upsampling.ipynb` → `main`. **Muaaz fixes it.**
+  4. Per-item re-seed with `num_workers=0`: **not applicable**, training never runs without loader workers (Monzir). No change.
+  5. **Odd val count on 2 GPUs:** `DistributedSampler` (`drop_last=False`) pads by repeating clips, so the val mean is slightly biased. 100 / 2 is even now. **Fixed here:** `run` raises at startup if `len(split["val"]) % world`; `validate` warns (rank 0) if the loaded val clips are uneven (videos skipped at load).
+  6. **`RandomSolarize(threshold=0.9)` on uint8** inverts nearly every pixel (p 0.05). Copied faithfully from AnyUp 2D; **kept as is** (Monzir), so the guide augmentation stays identical to AnyUp 2D's. Noted in the issues list v2 (C12).
+  - Files: `anyup/data/training/crop_train.py` (startup check in `run`, warning in `validate`).
+  - **Not run:** pytest (no torch on this machine); the file compiles. To run: `pytest tests/test_crop_train.py`.
+- **2026-12-17, Kaggle CPU test of `main` `4a962ba`** (Monzir; before the finding-5 change, which is not pushed yet): `test_crop_step.py`, `test_crop_train.py`, `test_clip_dataset.py` **35 passed** in 100 s (Python 3.13, pytest 8.4.2). This is the first pytest run after D-058: the tests pass with `anyup_paper.pth` as the 2D file (init regenerated by `tests/conftest.py`).
+  - Also from Muaaz: R1 (T01_training Step 6) is cancelled; he opens T08_training (temporal loss review) and T09_training (λ tuning, after T08). λ tuning stays for later (Monzir); who owns the temporal λ is not decided yet. T06_training is closed (Monzir: "we are all set up").
