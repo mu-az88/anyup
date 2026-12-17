@@ -138,3 +138,75 @@ def test_ddp_two_processes_cpu(videos, tmp_path):
     assert "[train] done" in r.stdout and "out of sync" not in r.stdout + r.stderr
     assert (tmp_path / "checkpoints" / "anyup3d_step4.pth").exists()
     assert "peak GiB [0.0, 0.0]" in r.stdout and "data wait s [" in r.stdout   # both ranks report at log points
+
+
+# ── T10_training: an all-bad batch on one rank (review finding 1, issues v2 C8) ───────────────────────
+class _BadSecondBatch:
+    """Wraps a train loader: its 2nd batch comes back with every chunk bad (as collate_chunks reports it)."""
+
+    def __init__(self, loader, counter):
+        self.loader, self.counter = loader, counter
+
+    def __iter__(self):
+        for i, b in enumerate(self.loader):
+            self.counter["batches"] += 1
+            if i == 1 and not self.counter["faked"]:
+                self.counter["faked"] = True
+                b = {"video": None, "name": [], "start": [], "n_bad": len(b["name"]),
+                     "bad": [(n, s, "forced by the test") for n, s in zip(b["name"], b["start"])]}
+            yield b
+
+
+def _ddp_skip_worker(rank, world, store, cfg, files, out_dir):
+    import datetime
+    import torch.distributed as dist
+    from anyup.data.training import crop_train as ct
+    dist.init_process_group("gloo", init_method=f"file:///{store}", rank=rank, world_size=world,
+                            timeout=datetime.timedelta(seconds=30))      # a hang ends here instead of forever
+    counter = {"batches": 0, "faked": False}
+    orig = ct._loader
+
+    def loader(cfg_, names, train, epoch, rank_, world_, skip=0, guide_aug=None):
+        ld = orig(cfg_, names, train, epoch, rank_, world_, skip, guide_aug)
+        return _BadSecondBatch(ld, counter) if train and rank_ == 1 else ld
+
+    ct._loader = loader
+    logs = []
+    try:
+        res = ct.run(cfg, rank=rank, world=world, device="cpu", teacher=_tiny_teacher(), files=files,
+                     log=lambda *a, **k: logs.append(" ".join(str(x) for x in a)))
+        out = dict(ok=True, step=res["step"], batches=counter["batches"], logs=logs)
+    except Exception as e:                                               # noqa: BLE001 — reported to the test
+        out = dict(ok=False, error=f"{type(e).__name__}: {e}"[:2000], logs=logs[-20:])
+    finally:
+        if dist.is_initialized():
+            dist.destroy_process_group()
+    Path(out_dir, f"rank{rank}.json").write_text(json.dumps(out))
+
+
+def test_ddp_bad_batch_on_one_rank(videos, tmp_path):
+    """2 processes (spawn, gloo, file store; no torchrun, so it runs on Windows too). Rank 1's 2nd training
+    batch is all bad. Both ranks must finish all steps with the same weights."""
+    import torch.multiprocessing as mp
+    names = sorted(p.name for p in videos.glob("*.mp4"))
+    files = {"train": names[:8], "val": names[8:10], "test": []}       # even val count for 2 ranks (D-059)
+    cfg = _cfg(videos, tmp_path, sc="guide", stop_at_step=4, save_every=4, val_every=4)
+    ctx = mp.get_context("spawn")
+    procs = [ctx.Process(target=_ddp_skip_worker, args=(r, 2, str(tmp_path / "store").replace("\\", "/"), cfg,
+                                                        files, str(tmp_path))) for r in range(2)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(timeout=300)
+    alive = [p.is_alive() for p in procs]
+    for p in procs:
+        if p.is_alive():
+            p.kill()
+    assert not any(alive), "a rank was still running after 300 s (hang)"
+    res = [json.loads((tmp_path / f"rank{r}.json").read_text()) for r in range(2)]
+    assert all(r["ok"] for r in res), res
+    assert [r["step"] for r in res] == [4, 4], res
+    assert (tmp_path / "checkpoints" / "anyup3d_step4.pth").exists()
+    assert res[1]["batches"] == 5, res[1]["batches"]                    # 4 steps + the skipped batch
+    assert any("rank 1" in l and "whole batch, skipped" in l and "forced by the test" in l for l in res[1]["logs"])
+    assert any("bad chunks [0, 2]" in l for l in res[0]["logs"]), [l for l in res[0]["logs"] if "[train] step" in l]
