@@ -106,7 +106,7 @@ Background (open since 2026-12-13):
 | C6 | Ablations not run | Temporal loss on / off; `sc` guide vs feat; `windows_per_clip` 1 vs 2; old 2× scheme vs crop-as-target; Inter4K with / without augmentation (S23). All need a working model first. |
 | C8 | DDP hang when one rank's whole batch fails to decode (Muaaz's review, finding 1) | That rank skips the step alone, the other waits in the all-reduce until the 30-min timeout. **Muaaz fixes it** (one "batch OK" all-reduce per step, all ranks skip together, + DDP test). Must be in before the long run. |
 | C9 | Stale `REPO_BRANCH = "training_notebook"` (review, finding 3) | `Train_3D_crop.ipynb`, `exp3_label_propagation.ipynb`, `exp3_vjepa_upsampling.ipynb` → `main`. **Muaaz fixes it.** |
-| C10 | Val clips repeated on 2 GPUs if the val count is odd (review, finding 5) | **Fixed 2026-12-17:** an odd val split is refused at startup; `validate` warns if skipped videos make it uneven. 100 / 2 is even now. |
+| C10 | Val clips repeated on 2 GPUs if the val count is odd (review, finding 5) | **Fixed 2026-12-17:** an odd val split is refused at startup; `validate` warns if skipped videos make it uneven. 100 / 2 is even now. The check broke the DDP test (1 val video); test fixed and the check tested (D-063), Kaggle rerun pending. |
 | C11 | `RandomSolarize(threshold=0.9)` on uint8 inverts nearly every pixel (p 0.05) (review, finding 6) | **Kept as is** (Monzir): identical to AnyUp 2D's guide augmentation. |
 | C7 | Temporal correctness metric | The report's "motion vs teacher" is a start; the flow-warped consistency metric (`docs/paper_gaps_review.md` §3.3) is still missing (S21). |
 
@@ -122,7 +122,7 @@ Background (open since 2026-12-13):
 | T06_training Q1–Q16 | Crop-as-target design (Muaaz's provisional answers) | **Superseded** by T14 / T15. Final values: r 2, guide 224, teacher 224, K 4, grid-aligned crops (Q6 kept), sc `guide`, all losses on, init 2D, validation at r 2 on the Inter4K val split (Q8 / Q8b / Q16: no r = 4 validation set), no synthetic-2× switch (Q9: the old notebook is the 2× baseline instead). Q2b (r sampling) and Q13 / Q14 (672 px frames) no longer apply. |
 | T07_training Q14 | Inter4K split | **Answered:** `inter4k_split(root, seed=0)` is used by the new pipeline (800 / 100 / 100). |
 | T15 log | Which 2D weights (init vs baseline) | **Answered 2026-12-17:** `anyup_paper.pth` only (B6, D-058). |
-| T15 Done When | Judge the loss curves with Monzir; Muaaz's review of T06 | **Both done** (2026-12-17). Review: D-059. Curves judged (D-061): the loss function is too random; training is repeated after it is fixed. T15 closed. |
+| T15 Done When | Judge the loss curves with Monzir; Muaaz's review of T06 | **Both done** (2026-12-17). Review: D-059. Curves judged (D-061): the loss function is too random; training is repeated after it is fixed. T15 reopened (D-063) until the DDP test fix passes on Kaggle. |
 | S11 | T = 16 stage | **Still valid, harder now:** T = 8 already doesn't fit at AnyUp 2D's resolutions on a T4 (D-047). |
 | S12 | Exp 2 frame spacing vs training | **Changed:** training now uses consecutive frames at 30 fps (D-042). Still to check before any Exp 2 run. |
 | S13 | `window_t` for evaluation | **Still open** (C1). |

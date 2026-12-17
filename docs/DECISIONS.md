@@ -651,3 +651,11 @@ Entry format:
 - **Decision:** Monzir: the proposed per-frame AnyUp 2D reference row in `crop_report.py` (issues v2 B2, §E step 1; proposed as T17, never opened) is not needed. Removed from the suggestions; T17 stays unused.
 - **Where:** `docs/issues & improvements/training_pipeline_issues_v2.md` (B2, E).
 - **Affects:** D-057's suggested order (§E step 1). The `window_t = 0` warm-up check in B2 stays as a suggestion.
+
+## D-063 — DDP test fixed for the odd-val-split check; T15 reopened
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Kaggle pytest on `12fa1e8`: 34 passed, `test_ddp_two_processes_cpu` failed, because the D-059 startup check refuses the test's 1-video val split over 2 processes. Monzir: give the DDP test its own 20-video fixture (val 2), test the check itself in the same test (10-video set must fail with the check's message), and reopen T15 until the fixed tests pass on Kaggle.
+- **Where:** `tests/test_crop_train.py` (`videos_even_val`, `_torchrun_2`, `test_ddp_two_processes_cpu`); T15 (status, Done When, log); P2 `plan.md`; issues v2 (C10, D table).
+- **Affects:** D-059 (finding 5's check is now tested). D-061 (T15 → in progress again; the curve verdict stands).

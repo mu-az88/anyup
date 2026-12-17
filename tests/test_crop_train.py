@@ -44,6 +44,15 @@ def videos(tmp_path_factory):
     return d
 
 
+@pytest.fixture(scope="module")
+def videos_even_val(tmp_path_factory):
+    """20 videos → split 16 / 2 / 2: the val split divides evenly over 2 DDP ranks (finding 5 check)."""
+    d = tmp_path_factory.mktemp("inter4k_even")
+    for i in range(20):
+        _write_video(d / f"v{i}.mp4", seed=i)
+    return d
+
+
 def _tiny_teacher():
     from transformers import VideoMAEConfig, VideoMAEModel
     c = VideoMAEConfig(image_size=32, patch_size=16, num_frames=16, tubelet_size=2, hidden_size=32,
@@ -125,15 +134,26 @@ def test_resume_is_exact(videos, tmp_path):
     assert straight["last_losses"] == resumed["last_losses"]
 
 
-def test_ddp_two_processes_cpu(videos, tmp_path):
-    """torchrun, 2 processes, gloo, tiny teacher: trains, the per-checkpoint weight checksums agree."""
-    cfg = _cfg(videos, tmp_path, sc="guide", num_workers=2)               # real worker processes, as on Kaggle
-    p = tmp_path / "cfg_in.json"
+def _torchrun_2(cfg, out, port):
+    """Run training/train_crop.py under torchrun with 2 CPU processes (gloo, tiny teacher)."""
+    p = out / "cfg_in.json"
     p.write_text(json.dumps(asdict(cfg)))
     env = dict(os.environ, OMP_NUM_THREADS="1")
-    r = subprocess.run([sys.executable, "-m", "torch.distributed.run", "--nproc_per_node=2", "--master_port=29531",
-                        str(REPO / "training" / "train_crop.py"), "--config", str(p), "--tiny", "--timeout-min", "2"],
-                       capture_output=True, text=True, timeout=600, cwd=REPO, env=env)
+    return subprocess.run([sys.executable, "-m", "torch.distributed.run", "--nproc_per_node=2", f"--master_port={port}",
+                           str(REPO / "training" / "train_crop.py"), "--config", str(p), "--tiny", "--timeout-min", "2"],
+                          capture_output=True, text=True, timeout=600, cwd=REPO, env=env)
+
+
+def test_ddp_two_processes_cpu(videos, videos_even_val, tmp_path):
+    """torchrun, 2 processes, gloo, tiny teacher: trains, the per-checkpoint weight checksums agree.
+    Also (D-059, finding 5): an odd val split over 2 ranks is refused at startup."""
+    odd = tmp_path / "odd"
+    odd.mkdir()
+    r = _torchrun_2(_cfg(videos, odd, sc="guide"), odd, port=29532)       # 10 videos → 1 val video, odd over 2
+    assert r.returncode != 0 and "do not split evenly over 2 GPUs" in r.stdout + r.stderr, \
+        "odd val split was not refused:\n" + r.stdout[-2000:] + r.stderr[-2000:]
+    cfg = _cfg(videos_even_val, tmp_path, sc="guide", num_workers=2)      # real worker processes, as on Kaggle
+    r = _torchrun_2(cfg, tmp_path, port=29531)                            # 20 videos → 2 val videos, even
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     assert "[train] done" in r.stdout and "out of sync" not in r.stdout + r.stderr
     assert (tmp_path / "checkpoints" / "anyup3d_step4.pth").exists()

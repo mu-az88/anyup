@@ -48,4 +48,4 @@ Status: `todo` → `Q&A` → `in progress` → `done` (or `blocked`).
 | ID | Task | Phase | Status | File |
 |---|---|---|---|---|
 | T14 | Crop-as-target pipeline (AnyUp 2D scheme) agreed + its training-step memory/time diagnosis on Kaggle 2 × T4: max r / guide / T / batch / K per self-consistency variant and memory method (normal, checkpointing, CPU / GPU-1 offload, teacher on GPU 1, DDP) | — | done (D-047: AnyUp 2D resolutions, T = 4, checkpointing, batch 2/GPU, K 4; DDP-ckpt + CPU offload unmeasured → S25) | `T14_training_step_memory_diagnosis.md` |
-| T15 | Crop-as-target training notebook (Kaggle 2 × T4, DDP script) with the T14 settings; ~3000-step check run | — | done (D-061: pipeline works; the loss function is too random, retrain after the new temporal loss, T08_training) | `T15_crop_training_notebook.md` |
+| T15 | Crop-as-target training notebook (Kaggle 2 × T4, DDP script) with the T14 settings; ~3000-step check run | — | in progress (reopened, D-063: DDP test fix to be confirmed on Kaggle; curves judged, D-061) | `T15_crop_training_notebook.md` |
