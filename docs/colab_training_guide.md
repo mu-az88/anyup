@@ -207,14 +207,14 @@ cfg = TrainConfig()
 
 | Field | Default | What it does |
 |---|---|---|
-| `model_ckpt_2d` | `"checkpoints/anyup_2d.pth"` | Path to pretrained 2D AnyUp weights. Set to `None` to train from random init. |
+| `model_ckpt_2d` | `"checkpoints/anyup_paper.pth"` | Path to pretrained 2D AnyUp weights. Set to `None` to train from random init. |
 | `checkpoint_dir` | `"checkpoints/anyup3d"` | Where periodic checkpoints are saved. Point to Drive to persist across sessions. |
 | `resume` | `None` | Path to a 3D checkpoint to resume from. Leave `None` for a fresh run. |
 | `log_dir` | `"runs/anyup3d"` | TensorBoard log directory. |
 
 Example override for Colab:
 ```python
-cfg.model_ckpt_2d  = "/content/drive/MyDrive/anyup3d/anyup_2d.pth"
+cfg.model_ckpt_2d  = "/content/anyup/weights/anyup_paper.pth"
 cfg.checkpoint_dir = "/content/drive/MyDrive/anyup3d/checkpoints"
 cfg.log_dir        = "/content/drive/MyDrive/anyup3d/runs"
 ```

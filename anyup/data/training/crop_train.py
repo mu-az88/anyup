@@ -36,7 +36,7 @@ class CropTrainConfig:
     out_dir: str = "/kaggle/working/t15_check"     # <run>/checkpoints, <run>/logs (D-037 layout)
     data_root: str = ""                            # folder of the Inter4K .mp4 files (1080p 30 fps)
     split_seed: int = 0                            # seeded 80/10/10 Inter4K split; changing it changes train/val
-    model_ckpt_2d: Optional[str] = "weights/anyup_2d.pth"   # AnyUp 2D init (Q8); None = random init
+    model_ckpt_2d: Optional[str] = "weights/anyup_paper.pth"   # AnyUp 2D init (Q8); None = random init
     resume: Optional[str] = None                   # checkpoint .pth to continue from
     teacher_model: str = "MCG-NJU/videomae-base"
     # ── geometry (D-047: AnyUp 2D resolutions) ────────────────────────────

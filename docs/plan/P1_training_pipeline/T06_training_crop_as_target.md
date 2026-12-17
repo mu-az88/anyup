@@ -5,9 +5,16 @@
 | Task ID | T06_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `feat/t06-crop-as-target` (from `main` `f6b3527`) |
-| Status | implemented by Monzir's T15 (`docs/plan/P2_optimization/T15_crop_training_notebook.md`, D-048); closed when T15 is done. Muaaz: review what Monzir did |
+| Status | implemented by Monzir's T15 (`docs/plan/P2_optimization/T15_crop_training_notebook.md`, D-048); T15 check run done (D-056); closed when T15 is done. Muaaz: review what Monzir did |
 | Depends on | A higher-resolution video source (see "Minimum source size"; ties into A5). The md's order: after validation is fixed (B5) and after T01 Step 6, so the effect can be measured. D-036 (2026-12-02): one change per run; the real T06 run is R3, after R1 (T01 Step 6) and R2 (new data, 2× scheme, also the ablation baseline). Implementing and testing T06 needs neither. |
 | Blocks | — |
+
+> **2026-12-17: status (D-057).** The Q&A below is Muaaz's provisional design from 2026-12-03; it was **not** built as written. What T15 built and ran (final values):
+> - Geometry: view 448 (short side → 448, random 448² crop; 1080p Inter4K), input = the view shrunk to 224 → VideoMAE → 14², output 28² (**r = 2 fixed**), **K = 4** grid-aligned crops of 224 → 14² targets, guide 224, teacher 224, T = 4, batch 2 per GPU × 2 GPUs, gradient checkpointing (D-047).
+> - Losses: reconstruction 1.0, input consistency 0.1, self-consistency 0.1 (`sc = "guide"`, AnyUp 2D's method and augmentation list), temporal dynamics 0.2 with a 1000-step warm-up (D-048, T15 O3). Init from the 2D weights.
+> - Validation: same losses on fixed crops of the Inter4K val split (first chunk of 100 videos), r = 2. No r = 4 validation set, no synthetic-2× switch (the old notebook is the 2× baseline instead).
+> - Check run (3000 steps): val rec 0.1183 → 0.1100 (99/100 clips better). But on Exp 3 (V-JEPA 2.1, 28 clips) the checkpoint is below AnyUp 2D (0.680 vs 0.766, D-056).
+> - Which questions still apply: see the last log entry and `docs/issues & improvements/training_pipeline_issues_v2.md` section D.
 
 > **2026-12-12: implemented by T15 (D-048).** T14 fixed the settings (D-047: AnyUp 2D resolutions, T = 4, gradient checkpointing, batch 2 per GPU, K = 4). T15 builds the training: `anyup/data/training/crop_step.py` + `crop_train.py`, `training/train_crop.py` (DDP), `training/Train_3D_crop.ipynb` (Kaggle). Self-consistency `guide` with AnyUp 2D's augmentation list. This task closes when T15 is done.
 
@@ -262,3 +269,8 @@ _Updated live during implementation. Per step: what changed, files touched, test
   - Q7: self-consistency → both variants measured.
 
   Final values come from T14's Kaggle run (`docs/plan/P2_optimization/T14_training_step_memory_diagnosis.md`). Status → "review what Monzir did". No code here yet; the profiler's `sample_offsets` / `cut_crops` / `slice_pred` (`anyup/data/training/step_profiler.py`) implement this design's geometry and its alignment test.
+- **2026-12-17: Q&A checked against what T15 built (D-057, docs only).** Answers are not edited in place (they were Muaaz's provisional design, and T15 has its own Q&A); this entry records which still apply:
+  - **Kept as built:** Q6 grid-aligned crops, same box in every frame; Q7 all regularizers on (sc as `guide`); Q10 2D init; Q11 neither frames per call nor guide density; Q12 (Monzir owns the run now).
+  - **Replaced by T14 / T15 values:** Q1 (data: Inter4K 1080p, not a small sample); Q2 r {2, 3} → **r = 2 fixed** (r = 3 / 4 fit with checkpointing, on the P2 tuning list); Q3 guide 224 (as answered); Q4 teacher 224 (as answered); Q5 K = 2 → **K = 4**; Q8 / Q8b / Q16 validation at r = 4 on a separate ≥ 1080p set → **r = 2 on the Inter4K val split, one validation only**; Q9 config switch in `Train_3D_full.ipynb` → **a new script** (`crop_train.py`), the old notebook stays as the 2× baseline; Q15 UCF-101 debug run → Kaggle smoke test on Inter4K.
+  - **No longer apply:** Q2b (one r only); Q13 / Q14 (672 px frames: the loader now gives a 448 view, aspect kept, random square crop); the planned modules `crop_target.py` / `video_folder.py` (built instead as `crop_step.py` and the Inter4K loader).
+  - **Still open for Muaaz:** the review of T15's code (`anyup/data/training/crop_step.py`, `crop_train.py`, `training/train_crop.py`); then this task closes with T15.

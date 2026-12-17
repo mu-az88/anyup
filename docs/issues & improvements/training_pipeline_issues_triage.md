@@ -1,5 +1,7 @@
 # Triage of `training_pipeline_issues.md` against the current code
 
+> **Superseded (2026-12-17, D-057):** the current status of every item is in `training_pipeline_issues_v2.md`. This file is kept as history (checked against `main` `c4e6fcf`, 2026-11-26).
+
 Checked 2026-11-26 against `main` `c4e6fcf` (`Train_3D_full.ipynb`, `anyup/data/training/`). Cell numbers are the notebook's markdown headings (cell 1 … cell 14). This file records what the code does today. It does not decide which items become tasks.
 
 **Status values:**

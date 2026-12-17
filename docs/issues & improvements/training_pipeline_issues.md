@@ -1,5 +1,7 @@
 # AnyUp3D Training Pipeline: Issues and Fixes
 
+> **Superseded (2026-12-17, D-057):** the current list is `training_pipeline_issues_v2.md`. This file is kept as history.
+
 - **A. Issues that limit results** (1–6), ordered by expected impact
 - **B. Bugs and correctness** (B1–B6)
 - **C. Efficiency** (C1–C3)

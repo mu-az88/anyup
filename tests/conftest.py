@@ -8,7 +8,7 @@ Checkpoint resolution order:
   1. --ckpt2d / --ckpt3d CLI options
   2. ANYUP_CKPT_2D / ANYUP_CKPT_3D environment variables
   3. Default files in <project root>/weights/:
-       weights/anyup_multi_backbone.pth  (2D)
+       weights/anyup_paper.pth           (2D)
        weights/anyup3d_init.pth          (3D, auto-generated if missing)
 
 If the 2D checkpoint is found but the 3D one is missing, load_2d_weights.py
@@ -25,7 +25,7 @@ import pytest
 _PROJECT_ROOT = Path(__file__).parent.parent
 
 _WEIGHTS_DIR     = _PROJECT_ROOT / "weights"   # .pth files moved here in 3Dconv (Munther, 2026-11)
-_DEFAULT_CKPT_2D = _WEIGHTS_DIR / "anyup_multi_backbone.pth"
+_DEFAULT_CKPT_2D = _WEIGHTS_DIR / "anyup_paper.pth"   # AnyUp 2D paper checkpoint, the only 2D file (D-058)
 _DEFAULT_CKPT_3D = _WEIGHTS_DIR / "anyup3d_init.pth"
 
 
@@ -61,7 +61,7 @@ def ckpt_paths(request):
     if not path_2d:
         pytest.skip(
             "No 2D checkpoint found. Pass --ckpt2d, set ANYUP_CKPT_2D, "
-            f"or place anyup_multi_backbone.pth in {_WEIGHTS_DIR}."
+            f"or place anyup_paper.pth in {_WEIGHTS_DIR}."
         )
 
     # Auto-generate the 3D checkpoint from the 2D one if it is missing.

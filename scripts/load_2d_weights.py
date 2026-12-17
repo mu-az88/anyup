@@ -36,7 +36,7 @@ Shape-adaptation rules
 Usage
 -----
     python scripts/load_2d_weights.py \
-        --checkpoint weights/anyup_multi_backbone.pth \
+        --checkpoint weights/anyup_paper.pth \
         --output     weights/anyup3d_init.pth \
         [--t_k 3]
 """

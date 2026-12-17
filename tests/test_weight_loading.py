@@ -11,7 +11,7 @@ Fixtures
 Two ways to supply checkpoints (in order of priority):
   1. Pytest CLI options:
        pytest tests/test_weight_loading.py \
-           --ckpt2d weights/anyup_multi_backbone.pth \
+           --ckpt2d weights/anyup_paper.pth \
            --ckpt3d weights/anyup3d_init.pth
   2. Environment variables:  ANYUP_CKPT_2D  /  ANYUP_CKPT_3D
 

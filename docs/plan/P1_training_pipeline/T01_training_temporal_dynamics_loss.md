@@ -5,7 +5,7 @@
 | Task ID | T01_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `fix/temporal-dynamics-loss`, from `main` `ee17ef0` after the T04_training merge (Q6; the teacher fix is merged, D-026; base `main` since D-008) |
-| Status | done (D-032); merged into `main` (`f8136d6`) |
+| Status | done (D-032); merged into `main` (`f8136d6`). Step 6 (R1) never ran and no longer applies (2026-12-17, D-057: see the last log entry) |
 | Depends on | Teacher 16-frame fix (`teacher_16frame_plan.md` in this folder, D-006; merged, D-026): `gt_feats` / `T_tok` come from its window slicing. T04_training (merged first, Q6): also edits cell 13. T05_training monitor (D-028): used by the debug run |
 | Blocks | — |
 
@@ -233,3 +233,9 @@ _Updated live during implementation. Per step: what changed, files touched, test
 - **2026-12-02: commits** on `run/t01-lambda-tune` (Muaaz: "commit"): `42f630f` (D-035 docs, staged without the D-036 parts) and `6a1914a` (Step 6 setup, D-036, S21). Not pushed.
 - **2026-12-02: changed run name and folders** (Muaaz: run called `lambda_tuning_run`, checkpoints under that folder; option chosen: one run folder). Old → new: `experiment_name` `"t01_lambda_tune"` → `"lambda_tuning_run"`; `checkpoint_dir` `{DRIVE_ROOT}/checkpoints/<name>` → `{DRIVE_ROOT}/<name>/checkpoints`; `log_dir` `{DRIVE_ROOT}/runs/<name>` → `{DRIVE_ROOT}/<name>/logs`. Only the cell 3 Step 6 block changes (3 lines); the default layout for other runs is unchanged. Check: cell 3 parses; the uncommented block gives `/content/drive/MyDrive/anyup3d/lambda_tuning_run/checkpoints` and `.../logs`.
 - **2026-12-02: one run folder made the default for all runs (D-037).** Muaaz asked for it in all coming runs, for Munther too. `Train_3D_full.ipynb` cell 3: the COLAB OVERRIDES default and all four commented blocks now use `{DRIVE_ROOT}/<name>/checkpoints` + `/logs` (8 lines). Cell 3 parses; no old-layout path left in the notebook. Rule added to `docs/context/project_context.md`.
+- **2026-12-17: Step 6 (R1) no longer applies; status update (D-057, docs only).** Checked against D-043, D-048 and the T15 results:
+  - The run was never started. It can't run as planned any more: R1 trained on UCF-101, and the UCF loader was deleted (D-043). λ tuning moved into the P2 tuning list (D-048, `docs/plan/P2_optimization/plan.md` follow-ups). The R1 → R2 → R3 order (D-036) was replaced by T15, which went straight to crop-as-target on Inter4K.
+  - Q8–Q11 (how to run Step 6) are therefore no longer valid. Q11's rule (start fresh from the 2D init after tuning, never mix two λ values in one run) still holds for the P2 runs.
+  - The loss itself is used unchanged in the new pipeline (`crop_step.py`, K-averaged over the crops), with a 1000-step warm-up from step 0 (T15 O3).
+  - **First real λ data point** (T15 check run `t15_check_01`, λ 0.2, `results/T15/kaggle_20261213/t15_check_01/logs/steps.csv`): weighted temporal / rec, median over steps 1000–3000 = **0.31** (Step 6's target band 0.1–0.3). Temporal is 24.1 % of the total loss (report). The student's change over time is 0.37× the teacher's at step 3000 (0.06× at the 2D init), so the model is still smoother than the teacher.
+  - S21 (Exp 2 on the R1 checkpoint) no longer applies; whether the loss helps is an open ablation (`docs/issues & improvements/training_pipeline_issues_v2.md`, B4, C6, C7).

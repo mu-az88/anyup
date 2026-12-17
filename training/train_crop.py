@@ -44,7 +44,7 @@ def main():
 
     cfg = CropTrainConfig.from_json(a.config)
     if cfg.model_ckpt_2d and not os.path.isabs(cfg.model_ckpt_2d):
-        cfg.model_ckpt_2d = str(REPO / cfg.model_ckpt_2d)            # "weights/anyup_2d.pth" = in the repo
+        cfg.model_ckpt_2d = str(REPO / cfg.model_ckpt_2d)            # "weights/anyup_paper.pth" = in the repo
 
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
