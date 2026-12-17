@@ -5,7 +5,7 @@
 | Task ID | T10_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `fix/t15-review-fixes`, from `main` `9a13a37` (created locally by the assistant; Muaaz pushes and merges) |
-| Status | done (2026-12-17; local tests only, Kaggle check skipped → S31); waiting for Muaaz to push / merge |
+| Status | done (2026-12-17; local tests only, Kaggle check skipped → S31); merged into `main` (`55ea74d`) |
 | Depends on | T15 (Monzir, P2_optimization: the code being fixed); D-059 (Monzir assigned findings 1 and 3 of Muaaz's review to Muaaz) |
 | Blocks | — (C8 turned out not to block the long run: no hang; C9 should be merged before the next notebook run) |
 
@@ -96,3 +96,4 @@ def _all_ranks_ok(ok: bool, device, world) -> bool:
 - 2026-12-17 — **Q5 answered** (Muaaz): logging fix + keep the test; tell Monzir C8 was a false alarm. Design / Scope / Steps / Tests / Done When updated in place (old all-reduce design struck through).
 - 2026-12-17 — **Step 2 (fix 1, logging) done.** `crop_train.py` (+11 / −7): every rank prints its own bad chunks (`log`), also for partly bad batches; `_gather` at log points carries `bad_chunks` too → step line `bad chunks [r0, r1]`, TensorBoard `data/bad_chunks_all_ranks`; `data/bad_chunks_rank0` kept; comment on the `continue` says why it is safe under DDP. Test tightened (5 batches on rank 1; rank 1 log line; rank 0 `bad chunks [0, 2]`). Results (Windows, CPU): new test **passed (15.3 s)**; on the old `crop_train.py` it **fails** at the rank-1 log check (15.5 s). `test_crop_train.py`: 7 passed, 1 failed = `test_ddp_two_processes_cpu` (torchrun / libuv, Linux-only, as before; its `peak GiB [0.0, 0.0]` check still matches the longer line). `test_crop_step.py` + `test_crop_report.py` + `test_clip_dataset.py`: 31 passed, 2 failed = the two `forkserver` tests (Linux-only, files untouched, as before).
 - 2026-12-17 — **Close-out.** D-061 written; S31 reworded for the logging change; Task Index row updated; short status lines in Monzir's issues v2 (C8, C9) and T15 log. Left for Muaaz: push `fix/t15-review-fixes`, merge into `main`, tell Monzir that C8 was a false alarm. Not verified: the Kaggle / NCCL path (S31).
+- 2026-12-17 — **Pushed and merged** at Muaaz's request ("you push the branch and merge"): `fix/t15-review-fixes` (`b20e5e8`) pushed; merged into `main` with `--no-ff` (`55ea74d`), `main` pushed. Branch kept (not deleted).
