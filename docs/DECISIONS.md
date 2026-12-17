@@ -647,3 +647,11 @@ Entry format:
 - **Where:** `anyup/data/training/crop_train.py` (`run`), `tests/test_crop_train.py`, the three notebooks; T10_training; issues v2 C8 / C9; T15 log; S31.
 - **Affects:** D-059 (findings 1 and 3 assigned to Muaaz; finding 1's premise was wrong, so C8 no longer has to be "in before the long run"). D-048 (T15 code: logging only, training computation unchanged). D-051 / D-052 (the Exp 3 notebooks cloned `training_notebook`; now `main`). Not verified on Kaggle / NCCL (S31).
 
+
+## D-062 — T08_training Q&A round 1: keep the current temporal loss and add A' (vector-magnitude matching); 3 runs after Monzir's order
+
+- **Date:** 2026-12-17
+- **Branch:** `main` (docs only); planned code branch `feat/t08-temporal-loss`, created after Monzir answers
+- **Decision:** Muaaz. TGM is not ported as written. (Q2) Free test first: A, A', C as extra metrics in `crop_report._metrics`, inference only. (Q3/Q4) Runs: E0 = new baseline from `anyup_paper.pth`, E−1 = λ_temporal 0 (a measurement, not a candidate), E1 = E0 + A' on top of the kept signed temporal loss; B, C, E4/E5 dropped for now. (Q5) Temporal share stays ≈ 24 %, split 12 / 12 between the current loss and A'; λ values calibrated on E0's final checkpoint; A' uses the same 1000-step ramp. (Q6) Main score Exp 3 J&F on V-JEPA 2.1 (F separately), guardrails motion / temporal error / rec / Exp 2; motion wins if the J&F drop is within noise (noise threshold not fixed yet). (Q7) Kaggle 2 × T4, 3000 steps, one seed. (Q8) Message Monzir before any code. (Q10) Follow Monzir's order (issues v2 E): T08 runs in his step 3. (Q11) `data_fps` stays on his tuning list. (Q1) Muaaz picks further related work himself.
+- **Where:** `docs/plan/P1_training_pipeline/T08_training_temporal_loss_review.md` (Q&A).
+- **Affects:** D-060 (T08 scope: now a concrete run plan). D-032 (the T01 temporal loss stays; in E1 only, `lambda_temporal` 0.2 → ≈ 0.1). D-059 (temporal λ ownership still open; asked in the message to Monzir). D-058 (E0 must start from `anyup_paper.pth`). Monzir's issues v2 B2 / B4 / B5 / E (order followed; fps left to him).
