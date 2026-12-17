@@ -623,7 +623,31 @@ Entry format:
 ## D-059 — Muaaz's T15 code review applied; T06_training closed
 
 - **Date:** 2026-12-17
-- **Branch:** `main` (uncommitted)
+- **Branch:** `main` (committed as `9a13a37`, also on `new-experiments`)
 - **Decision:** Muaaz reviewed T15's code at `d03152e` (geometry, ordering, augmentation list, `out_proj` freeze, training loop: correct). Monzir's answers to the six findings: (1) DDP bad-batch hang and (3) stale `REPO_BRANCH` in three notebooks: **Muaaz fixes them** (his branch). (2) init ≠ baseline: already resolved by D-058; the two-file comparison is skipped (S30) and `t15_check_01` is a development / debug run only. (4) per-item re-seed with `num_workers=0`: not applicable, training always uses loader workers; no change. (5) odd val count on 2 GPUs: **fixed** (startup error; warning in `validate`). (6) `RandomSolarize(0.9)`: kept, identical to AnyUp 2D. T06_training → done. Also from Muaaz: R1 (T01_training Step 6) cancelled; he opens T08_training (temporal loss review) and T09_training (λ tuning, after T08); λ tuning comes later, its owner is not decided yet.
 - **Where:** `anyup/data/training/crop_train.py`; T15 log; T06_training; T01_training log; Muaaz's `plan.md`; P2 `plan.md` (tuning list); `docs/issues & improvements/training_pipeline_issues_v2.md` (B4, B6, C8–C11, D, E); S30.
 - **Affects:** D-057 (the open "T15 code review that closes T06_training" is done). D-058 (finding 2 confirms it; S30 added). D-036 / D-048: R1 is now cancelled, not only "no longer applies". Not run: pytest (no torch on this machine).
+
+## D-060 — Training docs gaps fixed; V-JEPA teacher on hold; λ tuning unassigned
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: (1) the V-JEPA 2.1 teacher run (issues v2 B1, option b) stays the next step, but **waits for the new temporal loss** (from Muaaz's T08_training); it cannot be done before that. (2) λ tuning is for later and is **not assigned to anyone** (neither Muaaz's T09_training nor the P2 tuning list). Doc gaps fixed: the B1 "next step" line from commit `2368ab4` was lost when `9a13a37` was built on `4a962ba` and is restored; T15 log said solarize is C12, it is C11; D-059 Branch said uncommitted; T08_training row added to Muaaz's Task Index (T09_training gets no row while λ tuning is unassigned); issues v2 header now names `9a13a37`.
+- **Where:** `docs/issues & improvements/training_pipeline_issues_v2.md` (header, B1, B4, E); T15 log; D-059; Muaaz's `plan.md` (status paragraph, Task Index); P2 `plan.md` (tuning list); T01_training log.
+- **Affects:** D-059 (the T09_training ownership of λ tuning no longer holds; its Branch field corrected). D-057's suggested order (issues v2 E, step 2) is now on hold.
+
+## D-061 — T15 closed: loss curves judged, the loss function is too random
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir judged the `t15_check_01` loss curves (T15's last open Done When item): the loss function is too random; AnyUp3D is trained again after it is fixed, with the new temporal loss from Muaaz's T08_training. The crop-as-target pipeline (T15 code) stays. T15 → done.
+- **Where:** T15 (status, Done When, log); P2 `plan.md` Task Index; `docs/issues & improvements/training_pipeline_issues_v2.md` (D table).
+- **Affects:** D-056 / D-057 (T15 open items closed). D-060: the V-JEPA teacher run and the next training run both wait for T08_training. Still not run: pytest on the D-059 code change (`9a13a37`).
+
+## D-062 — Per-frame AnyUp 2D row in the training report dropped
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: the proposed per-frame AnyUp 2D reference row in `crop_report.py` (issues v2 B2, §E step 1; proposed as T17, never opened) is not needed. Removed from the suggestions; T17 stays unused.
+- **Where:** `docs/issues & improvements/training_pipeline_issues_v2.md` (B2, E).
+- **Affects:** D-057's suggested order (§E step 1). The `window_t = 0` warm-up check in B2 stays as a suggestion.

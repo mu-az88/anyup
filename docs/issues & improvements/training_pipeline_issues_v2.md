@@ -6,7 +6,7 @@ Replaces `training_pipeline_issues.md` (v1, unverified list) and `training_pipel
 
 **Where the project stands.** The pipeline runs and the loss goes down (val rec 0.1183 → 0.1100, 99/100 clips better). But on the trusted benchmark (Exp 3, V-JEPA 2.1 480p → 120×216, 28 DAVIS clips) the step-3000 checkpoint scores 0.680 J&F, below AnyUp 2D (0.766) on 26/28 clips and below the backbone alone (0.751). **Beating AnyUp 2D on that benchmark is the target** (D-056). Section B lists the issues that most likely cause the gap.
 
-All numbers below were read from the task files, `results/T15/kaggle_20261213/` (`steps.csv`, `monitor_history.csv`, `report/report.md`) and the code on `main` `d03152e`. Items marked _suggestion_ are not decisions. The numbers come from development runs (check runs, not paper results).
+All numbers below were read from the task files, `results/T15/kaggle_20261213/` (`steps.csv`, `monitor_history.csv`, `report/report.md`) and the code on `main` `d03152e` (updated 2026-12-17 to `9a13a37`: review finding 5, D-059). Items marked _suggestion_ are not decisions. The numbers come from development runs (check runs, not paper results).
 
 ---
 
@@ -41,12 +41,14 @@ All numbers below were read from the task files, `results/T15/kaggle_20261213/` 
 - Training teacher: VideoMAE-base at 224 (14² tokens). Benchmark backbone: V-JEPA 2.1 ViT-L at 480p (30×54 tokens). So the benchmark is zero-shot for AnyUp3D, while AnyUp 2D was trained on 5 backbones.
 - T12 already found backbone generalization to be AnyUp3D's main weakness (DINOv2: AnyUp3D − AnyUp 2D −0.220 J&F).
 - _Suggestions (to decide):_ (a) multi-backbone training, as AnyUp 2D (a P2 follow-up, D-045); (b) train with V-JEPA 2.1 as the teacher, the cheapest way to test whether the gap is the backbone; (c) both, (b) first.
+- **Next step (Monzir, 2026-12-17): train with V-JEPA 2.1 as the teacher** (option b), as its own task. Restored here (D-060): first written in commit `2368ab4`, lost when `9a13a37` was built on `4a962ba`. **On hold (Monzir, 2026-12-17, D-060):** it waits for the new temporal loss (from Muaaz's T08_training); it cannot be done before that.
 
 ### B2. The starting point is not AnyUp 2D per frame
 
 - At T = 4 there are 2 tubelets, and `window_t = 3` lets every query see both. The 2D weights mix them about equally: the "before training" model changes over time only 0.06× as much as the teacher (T15 finding).
 - So training starts from a temporally blurred model, and the report's "init" reference is not the real AnyUp 2D baseline. A per-frame AnyUp 2D row on the same val clips is missing from the report.
-- _Suggestions:_ add the per-frame AnyUp 2D row to `crop_report.py` (cheap, no training change); check whether the init should block cross-tubelet attention at the start (e.g. `window_t = 0` for a warm-up), measured against that row.
+- _Suggestion:_ check whether the init should block cross-tubelet attention at the start (e.g. `window_t = 0` for a warm-up).
+- **Dropped (Monzir, 2026-12-17, D-062):** the per-frame AnyUp 2D row in `crop_report.py` is not needed.
 
 ### B3. Self-consistency has no effect
 
@@ -59,7 +61,7 @@ All numbers below were read from the task files, `results/T15/kaggle_20261213/` 
 - First data point from the T15 run at λ = 0.2: weighted temporal / rec, median over steps 1000–3000, = **0.31** (T01's target band 0.1–0.3). So 0.2 is at the top of the band, not far off.
 - But the student changes over time only **0.37×** as much as the teacher at step 3000. It is still smoother than the target, even with the dynamics loss.
 - _Suggestion:_ before raising or lowering λ, check B2: the 0.06× start may be what holds motion down.
-- **2026-12-17 (D-059):** Muaaz cancels R1 and opens **T08_training** (temporal loss review against related work: at T = 4 the loss sees one tubelet pair per window; motion 0.37×) and **T09_training** (λ tuning, last, after T08). λ tuning comes later; who owns the temporal λ (his T09 or the P2 tuning list) is not decided yet.
+- **2026-12-17 (D-059):** Muaaz cancels R1 and opens **T08_training** (temporal loss review against related work: at T = 4 the loss sees one tubelet pair per window; motion 0.37×) and **T09_training** (λ tuning, last, after T08). λ tuning comes later; who owns the temporal λ (his T09 or the P2 tuning list) is not decided yet. **Update (Monzir, 2026-12-17, D-060):** λ tuning is for later and is **not assigned to anyone**; leave it as is.
 
 ### B5. Training windows cover very little time
 
@@ -120,7 +122,7 @@ Background (open since 2026-12-13):
 | T06_training Q1–Q16 | Crop-as-target design (Muaaz's provisional answers) | **Superseded** by T14 / T15. Final values: r 2, guide 224, teacher 224, K 4, grid-aligned crops (Q6 kept), sc `guide`, all losses on, init 2D, validation at r 2 on the Inter4K val split (Q8 / Q8b / Q16: no r = 4 validation set), no synthetic-2× switch (Q9: the old notebook is the 2× baseline instead). Q2b (r sampling) and Q13 / Q14 (672 px frames) no longer apply. |
 | T07_training Q14 | Inter4K split | **Answered:** `inter4k_split(root, seed=0)` is used by the new pipeline (800 / 100 / 100). |
 | T15 log | Which 2D weights (init vs baseline) | **Answered 2026-12-17:** `anyup_paper.pth` only (B6, D-058). |
-| T15 Done When | Judge the loss curves with Monzir; Muaaz's review of T06 | Muaaz's review **done** (2026-12-17, D-059; T06_training closed). Judging the loss curves: still open. |
+| T15 Done When | Judge the loss curves with Monzir; Muaaz's review of T06 | **Both done** (2026-12-17). Review: D-059. Curves judged (D-061): the loss function is too random; training is repeated after it is fixed. T15 closed. |
 | S11 | T = 16 stage | **Still valid, harder now:** T = 8 already doesn't fit at AnyUp 2D's resolutions on a T4 (D-047). |
 | S12 | Exp 2 frame spacing vs training | **Changed:** training now uses consecutive frames at 30 fps (D-042). Still to check before any Exp 2 run. |
 | S13 | `window_t` for evaluation | **Still open** (C1). |
@@ -130,7 +132,7 @@ Background (open since 2026-12-13):
 
 ## E. Suggested order (not decided)
 
-1. Per-frame AnyUp 2D row in the report (B2; B6 is decided). Cheap; it changes how every later number is read.
-2. A short run with V-JEPA 2.1 as the teacher, judged with Exp 3 on a few clips (B1). This tells whether the gap is the backbone.
-3. Then the tuning list (P2 plan): λ_sc (B3), temporal span / `data_fps` (B5), r (B7), λ_temp (B4; Muaaz's T08_training / T09_training).
+1. ~~Per-frame AnyUp 2D row in the report (B2)~~: dropped (D-062).
+2. A short run with V-JEPA 2.1 as the teacher, judged with Exp 3 on a few clips (B1). This tells whether the gap is the backbone. **On hold until the new temporal loss arrives (T08_training, D-060).**
+3. Then the tuning list (P2 plan): λ_sc (B3), temporal span / `data_fps` (B5), r (B7), λ_temp (B4; for later, not assigned, D-060).
 4. The long run on a paid GPU, with checkpoint retention (C2) and Muaaz's C8 / C9 fixes merged first.
