@@ -411,9 +411,11 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
             continue
         done_in_epoch += 1
         bad_chunks += batch["n_bad"]
-        if batch["video"] is None:                                     # every chunk of the batch failed to decode
-            say(f"[train] step {step}: all chunks of a batch were bad: {batch['bad']}")
-            continue
+        if batch["n_bad"]:                                             # T10_training: printed by the rank that had them
+            log(f"[train] rank {rank} step {step}: {batch['n_bad']} bad chunk(s)"
+                + (" (whole batch, skipped)" if batch["video"] is None else "") + f": {batch['bad']}")
+        if batch["video"] is None:                                     # every chunk of the batch failed to decode.
+            continue   # Safe under DDP: this rank takes its next batch for the same step (T10 test), ranks stay paired
         t_step = time.perf_counter()
         win["data"].append(t_step - t_data)                             # time this rank waited for the loader
         if mon:
@@ -444,21 +446,23 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
             _log_step(log_dir / "steps.csv", dict(step=step, **last, lambda_temporal=cfg.lambdas(step)["temporal"],
                       grad_norm=float(gn), lr=opt.param_groups[0]["lr"], s_step=win["step"][-1], data_wait=win["data"][-1]))
         if step % cfg.log_every == 0:
-            stats = _gather((peak_alloc, sum(win["step"]) / len(win["step"]), sum(win["data"]) / len(win["data"])), world)
+            stats = _gather((peak_alloc, sum(win["step"]) / len(win["step"]), sum(win["data"]) / len(win["data"]),
+                             bad_chunks), world)
             win = {"step": [], "data": []}
-            peaks, s_step, s_data = ([round(x[i], 2) for x in stats] for i in range(3))   # one value per rank
+            peaks, s_step, s_data, bads = ([round(x[i], 2) for x in stats] for i in range(4))   # one value per rank
             if main and writer is not None:
                 for k, v in last.items():
                     writer.add_scalar(f"loss/{k}", v, step)
                 writer.add_scalar("loss/temporal_lambda", cfg.lambdas(step)["temporal"], step)
                 writer.add_scalar("data/epoch", epoch, step)
-                writer.add_scalar("data/bad_chunks_rank0", bad_chunks, step)
+                writer.add_scalar("data/bad_chunks_rank0", bad_chunks, step)           # kept for older runs' dashboards
+                writer.add_scalar("data/bad_chunks_all_ranks", sum(bads), step)     # T10_training
                 for r_ in range(world):
                     writer.add_scalar(f"memory/peak_alloc_gib_rank{r_}", peaks[r_], step)
                     writer.add_scalar(f"perf/s_step_rank{r_}", s_step[r_], step)
                     writer.add_scalar(f"perf/s_data_wait_rank{r_}", s_data[r_], step)
             say(f"[train] step {step} | " + " ".join(f"{k} {v:.4f}" for k, v in last.items())
-                + f" | lr {opt.param_groups[0]['lr']:.2e} | per rank: s/step {s_step} data wait s {s_data} peak GiB {peaks}")
+                + f" | lr {opt.param_groups[0]['lr']:.2e} | per rank: s/step {s_step} data wait s {s_data} peak GiB {peaks} bad chunks {bads}")
         step += 1
 
         if step % cfg.save_every == 0 or step == cfg.stop_at_step:

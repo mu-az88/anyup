@@ -627,3 +627,23 @@ Entry format:
 - **Decision:** Muaaz reviewed T15's code at `d03152e` (geometry, ordering, augmentation list, `out_proj` freeze, training loop: correct). Monzir's answers to the six findings: (1) DDP bad-batch hang and (3) stale `REPO_BRANCH` in three notebooks: **Muaaz fixes them** (his branch). (2) init ≠ baseline: already resolved by D-058; the two-file comparison is skipped (S30) and `t15_check_01` is a development / debug run only. (4) per-item re-seed with `num_workers=0`: not applicable, training always uses loader workers; no change. (5) odd val count on 2 GPUs: **fixed** (startup error; warning in `validate`). (6) `RandomSolarize(0.9)`: kept, identical to AnyUp 2D. T06_training → done. Also from Muaaz: R1 (T01_training Step 6) cancelled; he opens T08_training (temporal loss review) and T09_training (λ tuning, after T08); λ tuning comes later, its owner is not decided yet.
 - **Where:** `anyup/data/training/crop_train.py`; T15 log; T06_training; T01_training log; Muaaz's `plan.md`; P2 `plan.md` (tuning list); `docs/issues & improvements/training_pipeline_issues_v2.md` (B4, B6, C8–C11, D, E); S30.
 - **Affects:** D-057 (the open "T15 code review that closes T06_training" is done). D-058 (finding 2 confirms it; S30 added). D-036 / D-048: R1 is now cancelled, not only "no longer applies". Not run: pytest (no torch on this machine).
+
+## D-060 — T08_training / T09_training task files; R1 and T06 branches deleted; TGM feasibility analysis
+
+- **Date:** 2026-12-17
+- **Branch:** `main` (docs only, uncommitted; no task branches yet)
+- **Decision:** Muaaz. Adds what D-059 (Monzir's record of the same decisions: R1 cancelled, T08 / T09 opened) does not cover:
+  - Branches deleted locally and on GitHub: `run/t01-lambda-tune` (`0402abd`, already in `main` via `f6b3527`) and `feat/t06-crop-as-target` (`39fd3eb`: T06 provisional Q&A and draft design, superseded by D-045 / D-047 / D-048). Muaaz reports the R1 Colab run had already stopped; Drive `lambda_tuning_run/` left as is.
+  - Task files written: `T08_training_temporal_loss_review.md` (status Q&A) and `T09_training_lambda_tuning.md` (todo, after T08).
+  - T08's first related work, Temporal Gradient Matching (Video Depth Anything, CVPR 2025), analysed against the code (no code changed). Main findings: the current temporal dynamics loss (D-032) is already signed feature-space TGM (L2² on unit-normalized features); the RGB-gated loss is not in the objective (removed by T01); at T = 4 there is one tubelet pair per window; a vector-magnitude term targets the measured under-motion (0.37×) but must stay next to a signed term.
+- **Where:** `docs/plan/P1_training_pipeline/` (`plan.md` Task Index, T08, T09).
+- **Affects:** D-059 (same decisions; this entry only adds the branch deletions, the task files and the analysis). D-058: `t15_check_01` started from the multi-backbone weights, so it cannot be the E0 baseline of T08's ablations. D-032 (the temporal loss may change under T08). D-048 / P2 tuning list (T09 overlap, owner open). This entry was first written as D-057 locally; renumbered because Monzir's D-057 – D-059 landed first.
+
+## D-061 — T10_training: review finding 1 was a false alarm (no DDP hang); bad-chunk logging on every GPU; `REPO_BRANCH` → `main`
+
+- **Date:** 2026-12-17
+- **Branch:** `fix/t15-review-fixes` (from `main` `9a13a37`; not pushed)
+- **Decision:** Muaaz. (1) The DDP bad-batch hang from his T15 review (finding 1, issues v2 C8) does not exist: a new 2-process CPU test (`tests/test_crop_train.py::test_ddp_bad_batch_on_one_rank`: spawn, gloo, file store; rank 1's 2nd batch forced all-bad) passes on the unchanged code; the skipping rank takes its next batch and joins the same step, since every collective in `run()` is keyed on `step`. The planned per-step all-reduce is dropped (T10 Q5). Fixed instead: bad chunks are printed by the rank that had them (also partly bad batches) and summed over ranks at log points (step line `bad chunks [r0, r1]`, TensorBoard `data/bad_chunks_all_ranks`; `data/bad_chunks_rank0` kept). (3) `REPO_BRANCH = "main"` in `training/Train_3D_crop.ipynb`, `experiments/exp3_label_propagation.ipynb`, `experiments/exp3_vjepa_upsampling.ipynb`.
+- **Where:** `anyup/data/training/crop_train.py` (`run`), `tests/test_crop_train.py`, the three notebooks; T10_training; issues v2 C8 / C9; T15 log; S31.
+- **Affects:** D-059 (findings 1 and 3 assigned to Muaaz; finding 1's premise was wrong, so C8 no longer has to be "in before the long run"). D-048 (T15 code: logging only, training computation unchanged). D-051 / D-052 (the Exp 3 notebooks cloned `training_notebook`; now `main`). Not verified on Kaggle / NCCL (S31).
+
