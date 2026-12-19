@@ -659,3 +659,28 @@ Entry format:
 - **Decision:** Kaggle pytest on `12fa1e8`: 34 passed, `test_ddp_two_processes_cpu` failed, because the D-059 startup check refuses the test's 1-video val split over 2 processes. Monzir: give the DDP test its own 20-video fixture (val 2), test the check itself in the same test (10-video set must fail with the check's message), and reopen T15 until the fixed tests pass on Kaggle.
 - **Where:** `tests/test_crop_train.py` (`videos_even_val`, `_torchrun_2`, `test_ddp_two_processes_cpu`); T15 (status, Done When, log); P2 `plan.md`; issues v2 (C10, D table).
 - **Affects:** D-059 (finding 5's check is now tested). D-061 (T15 → in progress again; the curve verdict stands).
+- **Result (same day):** Kaggle pytest on `ab027b7` (contains the fix): 35 passed in 122 s. T15 → done.
+
+## D-064 — New benchmarks: three video backbones on three tasks (T18)
+
+- **Date:** 2026-12-18
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir picked three published benchmarks beyond Exp 3, each with a different video backbone and task. (A) VideoMAE-B, label propagation on JHMDB (PCK@0.1) and VIP (mIoU), plus DAVIS. Protocol and published numbers from the RVM paper; the official propagation code is vendored. The propagation radius is scaled with the grid. (B) CogVideoX-2B, zero-shot point tracking on TAP-Vid (DiffTrack). (C) 4DS-B-dist-e, ScanNet depth with the released readout. First deliverable: one smoke-test notebook on a Kaggle T4 that matches the official code on a small subset. The team writes the full notebooks.
+- **Where:** `docs/plan/P3_new_benchmarks/` (moved there by D-065).
+- **Affects:** P1 Phase C "backbone generality" (now has concrete benchmarks). _(The note that C needs a retrained readout was wrong, see D-065.)_
+
+## D-065 — New plan P3 for the new benchmarks; check notebook first
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: the new benchmarks get their own plan. First one check notebook in `experiments/diagnostics/` that runs all three pipelines in one go, then one final notebook per experiment (T19–T21). Without AnyUp, each setup must be the paper's: same resolution, test set and settings. After reading the official code in full: benchmark C has a published number for the released checkpoint (AbsRel x10 = 1.21), and its readout takes upsampled features without retraining.
+- **Where:** `docs/plan/P3_new_benchmarks/plan.md`, `T18_new_benchmarks_check.md`; T18 row removed from the P1 Task Index.
+- **Affects:** D-064 (placement, notebook location, the two facts about C). `CLAUDE.md` still calls P3 "scaling data and backbones"; that plan was never opened and takes the next free number.
+
+## D-066 — New benchmarks: ViT-L only, T4 for everything; check notebook written
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: benchmark A uses VideoMAE ViT-L only (the checkpoint in the official code, with published results). Every run, the final ones included, is on a T4; a gap to the paper in B can then come from the missing native bf16 or from the setup, and is reported that way. GPU memory estimates approved. The paper's exact ScanNet clips were asked for; they are not published, so C's clip choice stays open for T21.
+- **Where:** `anyup/benchmarks/`, `tests/test_benchmarks.py`, `experiments/diagnostics/new_benchmarks_check.ipynb`, T18 (Q&A, design, log), P3 `plan.md`. Nothing has been run yet.
+- **Affects:** D-064 (VideoMAE-B → ViT-L).

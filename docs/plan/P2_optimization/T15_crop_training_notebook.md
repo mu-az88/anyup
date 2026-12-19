@@ -5,7 +5,7 @@
 | Task ID | T15 |
 | Plan | P2 Optimization (`plan.md`) |
 | Branch | `training_notebook` |
-| Status | in progress (reopened 2026-12-17, D-063: DDP test fails after the finding-5 check) |
+| Status | done (2026-12-17, D-063) |
 | Depends on | T14 (D-047: settings), T07_training (Inter4K chunk loader), T05_training (monitor), T01_training (temporal dynamics loss) |
 | Blocks | the paid-GPU training run; the hyperparameter tuning follow-up (P2 plan) |
 
@@ -129,7 +129,7 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
 - Steps 1–6 are done, all tests pass, and the CPU DDP run is OK.
 - Kaggle smoke test: both GPUs run, the peak is ≤ 13 GiB per GPU, and no NaN.
 - The ~3000-step check run is done, its results are in `results/T15/`, and the loss curves have been judged with Monzir (each term goes down, validation follows, no NaN or OOM). _(2026-12-17, D-061: judged; the loss function is too random, training is repeated after it is fixed.)_
-- `pytest tests/test_crop_step.py tests/test_crop_train.py tests/test_clip_dataset.py` passes on Kaggle on the commit with the D-063 test fix (added 2026-12-17).
+- `pytest tests/test_crop_step.py tests/test_crop_train.py tests/test_clip_dataset.py` passes on Kaggle on the commit with the D-063 test fix (added 2026-12-17). _(Done: 35 passed on `ab027b7`.)_
 - T06_training is closed, both Task Index rows are in sync, and the DECISIONS entry is written. _(2026-12-17: Muaaz's review done, T06_training closed, D-059.)_
 
 ## Implementation Log
@@ -237,3 +237,4 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
 - **2026-12-17, Kaggle CPU test of `new-experiments` `12fa1e8` (Monzir): 34 passed, 1 failed; T15 reopened (D-063).** `test_ddp_two_processes_cpu` failed: its shared 10-video fixture splits 8 / 1 / 1, so 1 val video over 2 processes hits the new finding-5 startup check (`ValueError: 1 val videos do not split evenly over 2 GPUs`, `crop_train.py:377`, both ranks exit, no hang). The check was right; the test setup was not. Monzir's answers: own fixture for the DDP test only; test the check itself in the same test; reopen T15.
   - **Fix** (`tests/test_crop_train.py`): new module fixture `videos_even_val` (20 videos → split 16 / 2 / 2); helper `_torchrun_2(cfg, out, port)`; `test_ddp_two_processes_cpu` first runs torchrun on the 10-video set and asserts it fails with "do not split evenly over 2 GPUs" (port 29532), then trains on the 20-video set as before (port 29531, same asserts). Other tests unchanged.
   - **Checked here:** the file compiles. **Not run here** (no torch on this machine). Est. extra test time: 10 more tiny videos + one short torchrun that stops at startup, ≈ +10 s on CPU (not measured). To close T15: run the three test files on Kaggle on the commit with this fix.
+- **2026-12-17, Kaggle CPU test of `new-experiments` `ab027b7` (Monzir): 35 passed** in 122 s (Python 3.13, pytest 8.4.2), `test_ddp_two_processes_cpu` included (the odd-split refusal and the 20-video DDP training both pass). `ab027b7` contains the D-063 fix. Run time 100 s (`4a962ba`) → 122 s, so the fix adds ≈ 20 s (estimate was ≈ 10 s). All Done When items met; T15 → done.
