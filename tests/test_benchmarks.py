@@ -39,6 +39,9 @@ def test_blocks_equal_official_propagation(T, n_context, radius):
     for q_block in (17, 1000):
         out = lp.propagate_blocks(feats, heat, n_context=n_context, topk=7, radius=radius, q_block=q_block, device="cpu")
         assert torch.allclose(out, ref, atol=1e-4), f"q_block {q_block}: max difference {(out - ref).abs().max()}"
+    for kw in (dict(tile=3), dict(tile=100), dict(tile=3, devices=["cpu", "cpu"]), dict(tile=5, shortlist=32)):
+        out = lp.propagate_fast(feats, heat, n_context=n_context, topk=7, radius=radius, **{"devices": ["cpu"], **kw})
+        assert torch.allclose(out, ref, atol=1e-4), f"{kw}: max difference {(out - ref).abs().max()}"
 
 
 def test_vendored_code_is_the_notebook():

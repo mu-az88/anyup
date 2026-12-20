@@ -5,7 +5,7 @@
 | Task ID | T18 (T17 stays unused, D-062) |
 | Plan | P3 New Benchmarks (`plan.md`), step 1 |
 | Branch | `new-experiments` |
-| Status | in progress (code written, first Kaggle run open) |
+| Status | in progress (first Kaggle run read; A and B run, C stopped halfway, rerun open) |
 | Depends on | T16 (Exp 3 on Kaggle) |
 | Blocks | T19, T20, T21 (the final notebooks) |
 
@@ -147,3 +147,14 @@ A T4 has 14.56 GiB.
   - B also reports the baseline with fp32 matching (B3), the fair reference for the AnyUp rows.
   - Changed from the design: `depth4ds.py` merged into `check_c.py`; short clips 24 → 12 frames.
   - Two tests corrected before any run: they used settings where tied matches make the official result ambiguous. The paper's settings are not affected; `propagate_blocks` now refuses such settings.
+- **2026-12-19, first Kaggle run** (T4 x2, commit `4ba5936`; outputs in `experiments/diagnostics/new benchmarks/`): tests 13 passed; checks 24 PASS, 7 FAIL, 4 INFO, 1 SKIP; C stopped at its second step.
+  - **A:** ours = official on all three sets (3 / 5 / 2 clips): J&F 0.6064, PCK@0.1 44.87, mIoU 0.0712. Built-in attention = official (1.4e-6). Short clips at 4×, one clip of 12 frames each, none / bilinear / AnyUp 2D / AnyUp3D: DAVIS 0.811 / 0.836 / 0.845 / 0.859; VIP 0.118 / 0.133 / 0.136 / 0.167. Peak 6.63 GiB (AnyUp3D; estimate was 9).
+  - **A, 7 FAIL, all JHMDB:** NaN in the official code too. The single clip used has a joint that is never visible, and the official PCK divides by its count. Our choice of one clip was wrong; now all 5 clips are used.
+  - **B:** official tracker runs on a T4; only workaround: attention in fp32 (bf16 convolutions were accepted). First 3 videos: δavg 44.65. Our matching gives the same tracks for every point. Video 0, fp32 matching, none / bilinear / AnyUp 2D / AnyUp3D: 38.43 / 37.73 / 27.08 / 21.07. AnyUp makes tracking worse; cause not known. Peak 6.64 GiB (pipeline), 5.11 (AnyUp3D).
+  - **B, time:** 5,150 s for 3 videos (31 chunks, loading included), at most 166 s per chunk.
+  - **C:** split model = official model (difference 0.0). The upsample step crashed in our report code (peak-memory reset on a GPU not yet used), so C3–C5 never ran. Fixed (`torch.cuda.init()`), not rerun.
+- **2026-12-19, after the first run** (Monzir: add the B test, stay at 4×, speed up the matching). Written, not run:
+  - **Matching:** `propagate_fast` shares the query columns over both GPUs and only compares columns within the search radius. Used for every 4× run of A. Expected ≈ 3× faster (13.5 → ≈ 4.5 s per frame on DAVIS, estimated). An optional fp16 search with fp32 re-scoring (`shortlist`) is not exact and off. New check A8 measures old / new / shortlist: speed and equal labels. `propagate_blocks` stays until A8 confirms the new one, then it is removed.
+  - **GPU memory:** context of 2.1 GiB now also on the second GPU, after AnyUp has finished there; its peak (6.63 GiB) should not rise. GPU 0 needs slightly less than before.
+  - **B:** new method `anyup3d_1frame` (one frame per call), to see how much of the drop comes from mixing two distant frames.
+  - **Notebook:** `FULL_BASELINE` is now a list (`["A"]`); `N_TAPVID = 1`; `B_METHODS` picks the B rows.

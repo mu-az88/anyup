@@ -684,3 +684,19 @@ Entry format:
 - **Decision:** Monzir: benchmark A uses VideoMAE ViT-L only (the checkpoint in the official code, with published results). Every run, the final ones included, is on a T4; a gap to the paper in B can then come from the missing native bf16 or from the setup, and is reported that way. GPU memory estimates approved. The paper's exact ScanNet clips were asked for; they are not published, so C's clip choice stays open for T21.
 - **Where:** `anyup/benchmarks/`, `tests/test_benchmarks.py`, `experiments/diagnostics/new_benchmarks_check.ipynb`, T18 (Q&A, design, log), P3 `plan.md`. Nothing has been run yet.
 - **Affects:** D-064 (VideoMAE-B → ViT-L).
+
+## D-067 — First check run of the new benchmarks: two check bugs fixed
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Both failures of the first Kaggle run came from the check code, not from the pipelines. JHMDB checks now use all 5 clips (one clip alone can give NaN in the official PCK); the report initialises CUDA before it resets the memory counters (this stopped C). Not rerun yet.
+- **Where:** `anyup/benchmarks/check_a.py`, `anyup/benchmarks/report.py`; results in T18's log.
+- **Affects:** D-066 (nothing there changes).
+
+## D-068 — New benchmarks stay at 4×; faster matching; one-frame AnyUp3D test in B
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: keep the 4× grid (comparable with Exp 3) and speed up the matching of benchmark A (both GPUs, only cells within the search radius, same result); add AnyUp3D with one frame per call to B to find the cause of the tracking drop. Not run yet.
+- **Where:** `anyup/benchmarks/rvm_label_prop.py` (`propagate_fast`), `check_a.py` (A8), `check_b.py`, `tests/test_benchmarks.py`, `new_benchmarks_check.ipynb`, T18 log.
+- **Affects:** D-066, D-067 (nothing there changes).

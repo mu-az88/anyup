@@ -18,6 +18,12 @@ from anyup.benchmarks.slot import Slot
 PAPER = {"delta_avg": 46.3}     # DiffTrack, Table 1, CogVideoX-2B, TAP-Vid-DAVIS
 
 
+METHODS = {                     # name: (upsampler, ↓ frames per call). C = 1920 here: 2 frames 5.1 GiB measured, 4 frames ≈ 10 GiB
+    "bilinear": ("bilinear", 2), "anyup2d": ("anyup2d", 2), "anyup3d": ("anyup3d", 2),
+    "anyup3d_1frame": ("anyup3d", 1),       # no mixing of two frames: the frames of a chunk are ≈ 5 video frames apart
+}
+
+
 def score(et, v, pred):
     return dt.deltas(et.compute_tapvid_metrics(v["query_points"], v["gt_occluded"], v["gt_tracks"], v["pred_occluded"], pred, "first"))
 
@@ -33,6 +39,7 @@ def main():
     p.add_argument("--n-videos", type=int, default=3)       # the first n; time and CPU memory ∝ n
     p.add_argument("--n-slot", type=int, default=1)         # ↓ videos of the 4× runs → matching time
     p.add_argument("--factor", type=int, default=4)         # ↓ upsampling factor → matching time ∝ factor⁴
+    p.add_argument("--methods", nargs="+", default=list(METHODS), choices=list(METHODS))
     p.add_argument("--full", action="store_true")           # all 30 videos without AnyUp, to compare with the paper
     a = p.parse_args()
     rep, run, plain = Report(a.out), None, None
@@ -69,9 +76,10 @@ def main():
         diff = float(np.abs(t - plain[0]).max())
         r.update(max_difference_px=diff, ok=diff < 1e-3)
 
-    for up in ("bilinear", "anyup2d", "anyup3d"):
-        with rep.check(f"B5 {up} {a.factor}×, first {a.n_slot} video(s)") as r:
-            slot = Slot(up, a.factor, frames_per_call=2, device=gpu_up, ckpt_path=a.anyup3d)        # ↓ C = 1920 here: 4 frames ≈ 10 GiB + the rest
+    for m in a.methods:
+        up, per_call = METHODS[m]
+        with rep.check(f"B5 {m} {a.factor}×, first {a.n_slot} video(s)") as r:
+            slot = Slot(up, a.factor, frames_per_call=per_call, device=gpu_up, ckpt_path=a.anyup3d)
             rows = [score(et, v, dt.track(v, factor=a.factor, slot=slot)) for v in vids[:a.n_slot]]
             r.update(mean=mean(rows), ok=bool(np.isfinite(rows[0]["delta_avg"])))
             del slot

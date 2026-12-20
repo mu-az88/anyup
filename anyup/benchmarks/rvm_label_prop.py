@@ -318,6 +318,67 @@ def propagate_blocks(feats, heatmap, n_context=N_CONTEXT, temperature=TEMPERATUR
     return torch.stack(preds)
 
 
+@torch.no_grad()
+def propagate_fast(feats, heatmap, n_context=N_CONTEXT, temperature=TEMPERATURE, topk=7, radius=RADIUS, tile=20,
+                   shortlist=None, devices=("cuda",)):
+    """
+    Same result as propagate_blocks, faster: query columns are shared out over `devices`, and only columns that the search
+    radius can reach are compared (frame 0 stays unrestricted). One context frame at a time, so it needs less memory.
+
+    feats     : (T, h, w, C) unit vectors, best on the CPU. Each device holds (n_context + 1) · h·w · C floats of context
+                (2.1 GiB at 120×220, C 1024).
+    tile      : ↓ query columns per step → tile·h × (tile + 2·radius)·h floats (≈ 0.2 GiB at 20, 120×220); same result at
+                any value. Dependent: radius, grid size (factor).
+    shortlist : None = exact, fp32. A number (e.g. 32): the search runs in fp16 and only the best `shortlist` cells are
+                compared again in fp32. Faster on a T4, but NOT exact if more cells than that are nearly equal. Must be >= topk.
+    → (T, h, w, K) on devices[0]
+    """
+    if n_context + 1 < topk:
+        raise ValueError(f"n_context + 1 ({n_context + 1}) must be >= topk ({topk}): tied matches would be order-dependent")
+    if shortlist is not None and shortlist < topk:
+        raise ValueError(f"shortlist ({shortlist}) must be >= topk ({topk})")
+    T, h, w, C = feats.shape
+    N, K, reach = h * w, heatmap.shape[-1], int(np.ceil(radius))
+    devs = [torch.device(d) for d in devices]
+    flat = lambda x: x.float().transpose(0, 1).reshape(N, -1)           # (h, w, ·) → (w·h, ·): columns are contiguous
+    ctx_f = [flat(feats[0].to(d))[None].repeat(n_context + 1, 1, 1) for d in devs]     # slot 0 = frame 0 for good
+    ctx_l = [flat(heatmap.to(d))[None].repeat(n_context + 1, 1, 1) for d in devs]
+    xs = [torch.arange(w, device=d).repeat_interleave(h).float() for d in devs]
+    ys = [torch.arange(h, device=d).repeat(w).float() for d in devs]
+    low = (lambda x: x.half()) if shortlist else (lambda x: x)
+    k_search, preds = shortlist or topk, []
+    for t in range(T):
+        cur = [flat(feats[t].to(d)) for d in devs]
+        parts = []
+        for i, x0 in enumerate(range(0, w, tile)):
+            g, x1 = i % len(devs), min(x0 + tile, w)
+            a, b, lo, hi = x0 * h, x1 * h, max(0, x0 - reach) * h, min(w, x1 + reach) * h
+            q, F_, L_ = cur[g][a:b], ctx_f[g], ctx_l[g]
+            far = ((ys[g][a:b, None] - ys[g][None, lo:hi]) ** 2 + (xs[g][a:b, None] - xs[g][None, lo:hi]) ** 2).sqrt() >= radius
+            vals, ids = [], []
+            for s in range(n_context + 1):
+                l, r = (0, N) if s == 0 else (lo, hi)
+                aff = low(q) @ low(F_[s, l:r]).T                        # (Q, r - l)
+                if s:
+                    aff.masked_fill_(far, float("-inf"))
+                v, j = aff.topk(min(k_search, r - l), dim=-1)
+                vals.append(v), ids.append(j + l + s * N)
+            val, j = torch.cat(vals, 1).topk(k_search, dim=-1)
+            idx = torch.cat(ids, 1).gather(1, j)                        # (Q, k_search), cells of all context frames
+            if shortlist:
+                exact = torch.cat([torch.einsum("qc,qkc->qk", q[c:c + 512], F_.view(-1, C)[idx[c:c + 512]])   # ↓ 512 queries
+                                   for c in range(0, len(q), 512)])     #   → 512 · shortlist · C floats (64 MiB). Dependent: shortlist
+                val, j = exact.masked_fill_(val == float("-inf"), float("-inf")).topk(topk, dim=-1)
+                idx = idx.gather(1, j)
+            parts.append(torch.einsum("qlk,ql->qk", L_.view(-1, K)[idx], (val / temperature).softmax(-1)))
+        out = torch.cat([p.to(devs[0]) for p in parts])                 # (w·h, K)
+        slot = 1 + t % n_context                                        # overwrite the oldest entry of the queue
+        for g, d in enumerate(devs):
+            ctx_f[g][slot], ctx_l[g][slot] = cur[g], out.to(d)
+        preds.append(out.view(w, h, K).transpose(0, 1))
+    return torch.stack(preds)
+
+
 def pose2heatmap_sigma(pose, h, w, height, width, sigma):
     """pose2heatmap with another joint size (official: 0.5 cells)."""
     coord = pose * np.array([w / width, h / height])
@@ -329,13 +390,14 @@ def pose2heatmap_sigma(pose, h, w, height, width, sigma):
 
 
 def evaluate(name: str, samples: Sequence[Dict], extract: Callable, factor: int = 1, blocks: bool = False,
-             sigma: float = JOINT_SIGMA, device: str = "cuda") -> Dict:
+             sigma: float = JOINT_SIGMA, device: str = "cuda", devices: Optional[Sequence[str]] = None) -> Dict:
     """
     The official evaluation loops, returning results per clip.
 
     extract : uint8 video at the official size (T, H, W, 3) → features (T, h, w, C) on a grid `factor` times the backbone's
     factor  : ↑ grid factor; the search radius grows with it, so it covers the same pixels (T18 Q3).
-    blocks  : use propagate_blocks (needed for factor > 1) instead of the official function.
+    blocks  : use propagate_fast (needed for factor > 1) instead of the official function.
+    devices : GPUs for propagate_fast; None = [device].
     """
     import mediapy as media
     if factor > 1 and not blocks:
@@ -361,7 +423,7 @@ def evaluate(name: str, samples: Sequence[Dict], extract: Callable, factor: int 
             heat, lbl_map = mask2heatmap(s["mask"][0], h, w, H, W)
         heat = torch.tensor(heat)
         if blocks:
-            pred = propagate_blocks(feats, heat, topk=spec["topk"], radius=RADIUS * factor, device=device)
+            pred = propagate_fast(feats, heat, topk=spec["topk"], radius=RADIUS * factor, devices=devices or [device])
         else:
             pred = label_propagation(feats.to(device), heat.to(device), n_context=N_CONTEXT, temperature=TEMPERATURE,
                                      topk=spec["topk"], radius=RADIUS, restrict_neighborhood=True, norm_mask=False)

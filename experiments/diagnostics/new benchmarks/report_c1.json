@@ -1,0 +1,35 @@
+[
+ {
+  "check": "C1 demo video loads",
+  "shape": [
+   16,
+   224,
+   224,
+   3
+  ],
+  "status": "PASS",
+  "seconds": 1.9
+ },
+ {
+  "check": "C1 ScanNet clip loads",
+  "status": "SKIP",
+  "detail": "no scene given: AbsRel can't be checked",
+  "seconds": 0.0
+ },
+ {
+  "check": "C2 demo: our split model = official model",
+  "features": [
+   8,
+   14,
+   14,
+   768
+  ],
+  "depth_range_m": [
+   0.7418479323387146,
+   1.7617971897125244
+  ],
+  "relative_difference": 0.0,
+  "status": "PASS",
+  "seconds": 24.6
+ }
+]

@@ -30,7 +30,7 @@ Task IDs are global (Monzir's sequence). T17 stays unused (D-062). Status: `todo
 
 | ID | Task | Status | File |
 |---|---|---|---|
-| T18 | Check notebook: all three pipelines in one run | in progress (code written, first Kaggle run open) | `T18_new_benchmarks_check.md` |
+| T18 | Check notebook: all three pipelines in one run | in progress (first Kaggle run read, rerun of C and JHMDB open) | `T18_new_benchmarks_check.md` |
 | T19 | Final notebook A: VideoMAE label propagation (DAVIS, JHMDB, VIP) | todo | — |
 | T20 | Final notebook B: CogVideoX-2B point tracking | todo | — |
 | T21 | Final notebook C: 4DS depth on ScanNet | todo | — |

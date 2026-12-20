@@ -17,6 +17,7 @@ import json
 import os
 import random
 import re
+import time
 import types
 from collections import deque
 from functools import partial
@@ -85,6 +86,7 @@ def main():
     rep, roots = Report(a.out), {"davis": a.davis, "jhmdb": a.jhmdb, "vip": a.vip}
     n_items = {"davis": a.n_davis, "jhmdb": a.n_jhmdb, "vip": a.n_vip}
     gpu_up = "cuda:1" if torch.cuda.device_count() > 1 else "cuda:0"
+    gpus = [f"cuda:{i}" for i in range(torch.cuda.device_count())]   # matching on all GPUs: ≈ 2.1 GiB of context each at 4× (after AnyUp has finished)
 
     # without these nothing else can run, so an error here ends benchmark A
     state = vm.load_state(a.mae)
@@ -129,9 +131,9 @@ def main():
 
     for name in base:
         with rep.check(f"A4 {name}: matching in blocks = official matching") as r:
-            key = PAPER[name][0]
-            m = lp.evaluate(name, samples[name][:1], extract, blocks=True)["summary"][key]
-            o = lp.evaluate(name, samples[name][:1], extract)["summary"][key]
+            key, some = PAPER[name][0], samples[name][:None if name == "jhmdb" else 1]   # JHMDB: PCK is NaN if a joint is never visible, so use all clips
+            m = lp.evaluate(name, some, extract, blocks=True)["summary"][key]
+            o = lp.evaluate(name, some, extract)["summary"][key]
             r.update(official=o, blocks=m, ok=abs(o - m) < (0.1 if name == "jhmdb" else 1e-3))
 
     with rep.check("A5 slot at 1× changes nothing") as r:
@@ -139,8 +141,30 @@ def main():
         m = lp.evaluate("jhmdb", samples["jhmdb"], partial(extract, slot=same))["summary"]["PCK@0.1"]
         r.update(baseline=base["jhmdb"]["summary"]["PCK@0.1"], slot=m, ok=m == base["jhmdb"]["summary"]["PCK@0.1"])
 
+    with rep.check(f"A8 matching speed at {a.factor}× (DAVIS, bilinear): new against old") as r:
+        import mediapy
+        s, (H, W) = lp.first_frames(samples["davis"][0], a.slot_frames), (480, 880)
+        slot = Slot("bilinear", a.factor, frames_per_call=4, guide_per_feat=2, device="cuda:0")
+        feats = F.normalize(extract(mediapy.resize_video(s["video"], (H, W)), slot=slot, keep_on="cpu").float(), dim=-1)
+        heat = torch.tensor(lp.mask2heatmap(s["mask"][0], *feats.shape[1:3], H, W)[0])
+        kw, ref = dict(topk=7, radius=lp.RADIUS * a.factor), None
+        for label, fn in (("old", lambda: lp.propagate_blocks(feats, heat, **kw)),
+                          ("new", lambda: lp.propagate_fast(feats, heat, devices=gpus, **kw)),
+                          ("new, fp16 shortlist 32", lambda: lp.propagate_fast(feats, heat, devices=gpus, shortlist=32, **kw))):
+            torch.cuda.synchronize()
+            t0 = time.time()
+            out = fn().cpu()                                                          # .cpu() waits for the GPU
+            r[label] = dict(seconds_per_frame=round((time.time() - t0) / len(feats), 2))
+            if ref is None:
+                ref = out
+            else:
+                r[label].update(max_difference=float((out - ref).abs().max()),
+                                same_label=float((out.argmax(-1) == ref.argmax(-1)).float().mean()))
+        r["ok"] = r["new"]["same_label"] > 0.9999                                     # the shortlist is measured, not judged
+        del feats, ref, out
+
     for name in samples:
-        key, small = PAPER[name][0], [lp.first_frames(s, None if name == "jhmdb" else a.slot_frames) for s in samples[name][:1]]
+        key, small = PAPER[name][0], [lp.first_frames(s, None if name == "jhmdb" else a.slot_frames) for s in samples[name][:None if name == "jhmdb" else 1]]
         with rep.check(f"A6 {name}: no AnyUp, same short clip") as r:
             r[key] = lp.evaluate(name, small, extract)["summary"][key]
         for up in ("bilinear", "anyup2d", "anyup3d"):
@@ -149,7 +173,8 @@ def main():
                 with rep.check(f"A6 {name}: {up} {a.factor}×" + (f", joint size {sigma} cells" if name == "jhmdb" else "")) as r:
                     slot = Slot(up, a.factor, frames_per_call=8 if name == "jhmdb" else 4, guide_per_feat=2,   # ↓ see Slot
                                 device=gpu_up, ckpt_path=a.anyup3d)
-                    res = lp.evaluate(name, small, partial(extract, slot=slot, keep_on="cpu"), factor=a.factor, blocks=True, sigma=sigma)
+                    res = lp.evaluate(name, small, partial(extract, slot=slot, keep_on="cpu"), factor=a.factor, blocks=True, sigma=sigma,
+                                      devices=gpus)
                     r.update({key: res["summary"][key], "ok": bool(np.isfinite(res["summary"][key]))})
                     del slot
                 torch.cuda.empty_cache()

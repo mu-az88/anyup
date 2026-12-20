@@ -24,7 +24,10 @@ class Report:
     @staticmethod
     def _cuda():
         torch = sys.modules.get("torch")
-        return torch.cuda if torch is not None and torch.cuda.is_available() else None
+        if torch is None or not torch.cuda.is_available():
+            return None
+        torch.cuda.init()      # reset_peak_memory_stats fails on a GPU that was never used
+        return torch.cuda
 
     @contextmanager
     def check(self, name: str):
