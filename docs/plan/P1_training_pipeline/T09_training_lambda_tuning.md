@@ -6,6 +6,7 @@
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | — (not created) |
 | Status | todo |
+| Owner | Monzir (handed over 2026-12-21, D-063) |
 | Depends on | T08_training (the temporal loss may change, so λ is tuned last); T15 (Monzir: the crop-as-target training it runs on) |
 | Blocks | — |
 
@@ -32,7 +33,7 @@ _Not started. Questions to ask (draft):_
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Owner: this task, or Monzir's P2 tuning follow-up? | — |
+| 1 | Owner: this task, or Monzir's P2 tuning follow-up? | **Monzir** (Muaaz, 2026-12-21, D-063): he owns the temporal λ; T09 stays open as a task and is handed to him. |
 | 2 | Criterion: the temporal / rec ratio target (T01: 0.1–0.3), Exp 3 J&F on V-JEPA 2.1, the motion ratio, or a mix? | — |
 | 3 | Method: one run read off the logged ratio (as R1 planned), or a sweep of several λ values? Hardware (Kaggle 2 × T4 / paid GPU)? | — |
 | 4 | Tune the warm-up length too? | — |
@@ -56,3 +57,4 @@ _After Q&A._
 ## Implementation Log
 
 - 2026-12-17 — Task created (status todo), at Muaaz's request: "we will see about lambda later, add it as a task, cancel the old lambda run … lambda tuning comes last". It takes over T01_training Step 6 (R1), which is cancelled. D-060.
+- 2026-12-21 — Q1 answered: Monzir owns the temporal λ; T09 is kept and handed to him (Muaaz). D-063.

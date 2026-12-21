@@ -5,7 +5,7 @@
 | Task ID | T08_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `feat/t08-temporal-loss` (planned; created by Muaaz after Monzir answers, Q8/Q9) |
-| Status | Q&A |
+| Status | blocked (design approved 2026-12-21; code starts when Monzir's B2 row is on `main`) |
 | Depends on | T01_training (the current loss, D-032); T15 (Monzir, P2_optimization: the crop-as-target training that uses it, D-048) |
 | Blocks | T09_training (λ tuning comes last, after the loss is settled) |
 
@@ -141,7 +141,7 @@ def tgm_loss(pred, gt, mode="vec_mag", tau=None, soft_sigma=None, eps=1e-6):
 
 1. **[V]** One pair per window at T = 4; more pairs need T = 8 (does not fit, D-047) or `windows_per_clip = 2` (still one pair each).
 2. **[M]** Magnitude-only matching rewards wrong-direction change unless a signed term stays.
-3. **[M]** Zero gradient at Δ = 0 under bf16.
+3. **[M]** Zero gradient at Δ = 0 under bf16. _(Corrected 2026-12-21, checked in torch: A' has zero gradient at an exactly frozen output **with or without** the smooth norm, since `x / sqrt(x² + eps²) = 0` at x = 0; a magnitude term has no direction to push in there. At a nearly frozen output (0.06×) the gradient is full strength. The exact-zero case is covered by the kept signed loss, which pushes along Δn(G). The smooth norm only guards against NaN.)_
 4. **[M + E]** The mask removes supervision at boundaries, where Exp 3 loses.
 5. **[V + M]** Convex-hull limit: part of the under-motion may be architectural, not the loss. _(2026-12-17 [M]: bilinear output is also a convex combination of the input tokens (same tubelet) and reaches motion 0.80×, so the hull allows at least 0.80×; it cannot alone explain 0.37×. It mainly limits fine spatial detail.)_
 6. **[E]** Matching the teacher's changes also imitates VideoMAE's own temporal feature noise.
@@ -157,33 +157,139 @@ _Round 1 open (2026-12-17). Questions 2–7 come from the TGM analysis above._
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Which related works / fields to survey besides TGM (video feature upsampling, video depth / video super-resolution temporal losses, flow-warped consistency, self-supervised video correspondence, …)? | Muaaz picks the papers himself (2026-12-17). |
+| 1 | Which related works / fields to survey besides TGM (video feature upsampling, video depth / video super-resolution temporal losses, flow-warped consistency, self-supervised video correspondence, …)? | ~~Muaaz picks the papers himself (2026-12-17).~~ **Closed 2026-12-21 (Muaaz): no other papers for now.** The review stops at TGM. |
 | 2 | Run Step 0 first (TGM variants as metrics on the existing init / step-3000 / bilinear outputs, no training)? | **Yes** (Muaaz, 2026-12-17): add the TGM variants (A, A', C) as metrics to `crop_report._metrics`, inference only. |
 | 3 | Add E−1 (existing objective with λ_temporal = 0)? | **Yes** (Muaaz, 2026-12-17), as a measurement, not a candidate model; 3000 steps (≈ 7 h, Kaggle 2 × T4), same protocol as E0. Runs **after** Monzir's B2 check and the new E0 baseline from `anyup_paper.pth` (D-058). Muaaz's first concern (λ = 0 makes the model image-oriented) was discussed: the targets are VideoMAE features (16 frames encoded jointly) and the 3D layers stay, so the run measures what the temporal term adds. |
 | 4 | Which variants go into runs: A' (vector magnitude), A (per channel), B (masked / soft), C (signed L1 as replacement), E4 / E5 (RGB-gated)? | **A' only** (Muaaz, 2026-12-17): run E1 = E0 + A' (smooth norm, n(·), float32, on top of the existing signed loss). E1b, E2, E3, E4/E5 dropped for now (B / C only if A' gives a reason). T08 runs: E0, E−1, E1. Step 0 still scores A, A', C as metrics. Confirmed after discussing "A' replaces the current loss": A' is not TGM (the faithful port is A), and A' alone ignores direction (flicker risk); the current signed loss does cover size but, under squared error and an uncertain direction, rewards damped motion (frozen init 0.189 < bilinear 0.226), which A' counters. **Keep the current loss, add A' on top.** |
 | 5 | Rule for λ_TGM: match the new term's initial share, or keep the total temporal share at ≈ 24 %? | **Keep the total temporal share at ≈ 24 %, split evenly: current loss 12 % / A' 12 %** (Muaaz, 2026-12-17). Rec / inp / sc keep E0's weights, so E1 differs from E0 only in the kind of temporal push. λ values computed from measured loss values (no trial runs); **Q5a:** calibrate the shares on **E0's final checkpoint** (same val clips as `crop_report`; A' is largest at the frozen init, so calibrating there would make λ_A' too small). Rough guide: λ_temporal 0.2 → ≈ 0.1. **Q5b:** A' uses the **same 0 → full ramp over 1000 steps** as the current temporal loss (Muaaz, 2026-12-17). |
 | 6 | Success criterion: Exp 3 J&F (and F) on V-JEPA 2.1 (D-056), motion ratio, temporal error, or a mix? | **Main score + guardrails** (Muaaz, 2026-12-17). Main: Exp 3 J&F on V-JEPA 2.1 (D-056), F reported separately; per-clip paired Wilcoxon (`anyup.metrics`). Guardrails: motion closer to 1 **and** temporal error not worse; rec and Exp 2 temporal cosine not worse. One seed: differences below the step-to-step noise count as no change. **Tie-break:** if motion improves but J&F drops **within noise**, motion wins (keep A'); a J&F drop beyond noise rejects it. |
 | 7 | Where and how long: Kaggle 2 × T4, 3000-step check runs (≈ 7 h each), one seed? | **Kaggle 2 × T4, 3000 steps, one seed** (Muaaz, 2026-12-17), T15 protocol, for E0, E−1, E1 (≈ 21 h GPU + Exp 3 per final checkpoint). If E1 is promising but borderline: repeat only E0 and E1 longer or with a second seed. OOM risk for E1 low (≈ 30 MB vs 8.5 GiB peak); estimate shown again before E1 runs. |
-| 8 | Agree with Monzir first (T15 code is his; the runs use his pipeline)? | **Yes, message Monzir before any code** (Muaaz, 2026-12-17). Points: shared E0 baseline (run once), T08 runs wait in his order step 3, temporal λ ownership (0.2 → ≈ 0.1 under the 12/12 split), Kaggle account / quota for ≈ 21 h, and `crop_report.py` overlap with his B2 row. Draft written in chat 2026-12-17; his answers go here. |
+| 8 | Agree with Monzir first (T15 code is his; the runs use his pipeline)? | **Yes, message Monzir before any code** (Muaaz, 2026-12-17). Points: shared E0 baseline (run once), T08 runs wait in his order step 3, temporal λ ownership (0.2 → ≈ 0.1 under the 12/12 split), Kaggle account / quota for ≈ 21 h, and `crop_report.py` overlap with his B2 row. Draft written in chat 2026-12-17. **Answers (relayed by Muaaz, 2026-12-21):** (a) E0 is one shared run (Kaggle 2 × T4 DDP), **Monzir runs it**; (b) `crop_report.py` order: **Monzir's B2 row lands on `main` first; the T08 branch starts after it** (Muaaz, 2026-12-21, as Q9); (c) **Monzir owns the temporal λ**; (d) **Monzir handles the Kaggle account**; (e) **OK to edit his files** on `feat/t08-temporal-loss`. |
 | 9 | Branch name. | **`feat/t08-temporal-loss`** (Muaaz, 2026-12-17), one branch for the free test measures, the A' loss and its config; all 3 runs use it. Created **after Monzir answers** (Q8), from `main` after his B2 change to `crop_report.py` if that lands first. |
 | 10 | Order vs Monzir's issues v2: wait for his B2 check (per-frame AnyUp 2D row, blurred start) and his B1 run (V-JEPA 2.1 teacher) before any T08 run, or run Step 0 now (no training, no GPU-memory cost beyond inference)? | **Follow Monzir's order (issues v2 E)** (Muaaz, 2026-12-17): (1) per-frame AnyUp 2D row (B2), (2) short V-JEPA 2.1 teacher run (B1), (3) tuning, where T08's training runs (E0 baseline, E−1, variants) belong. Step 0 (free test) can run alongside (1): both only add metrics / rows to `crop_report`. |
 | 11 | Include `data_fps` 15 (v2 B5: more motion per pair) as a T08 variable, or leave it to Monzir's tuning list? | **Leave it to Monzir's tuning list** (Muaaz, 2026-12-17). T08 tests only the loss; all T08 runs use whatever `data_fps` is settled before them (his order step 3), so E0 / E−1 / E1 stay comparable. |
+| 12 | Who sets E1's λ values, given Monzir owns the temporal λ? | **Muaaz computes them on E0's final checkpoint (12 / 12 split, Q5), Monzir approves** (Muaaz, 2026-12-21). |
+| 13 | T09_training now that λ is Monzir's? | **Keep T09, hand it to Monzir** (Muaaz, 2026-12-21). |
+| 14 | Name of A' in code and logs. | **`tgm_mag`** (Muaaz, 2026-12-21). |
+| 15 | Does Monzir run E0 from the T08 branch (λ_A' = 0, same code for all 3 runs; needs a λ = 0 regression check) or from `main`? | **From the T08 branch** (Muaaz, 2026-12-21): all 3 runs on the same code, only settings differ; E0 waits until the T08 code and its λ = 0 regression check are done. Monzir has to be told. |
+| 16 | Module file name. | **`anyup/data/training/tgm_loss.py`** (Muaaz, 2026-12-21). |
+| 17 | Plain norm or smooth norm (eps)? | **Plain `torch.linalg.vector_norm`** (Muaaz, 2026-12-21): the smooth norm does not fix the zero gradient at Δ = 0 (Risk 3 correction). |
+| 18 | Who runs the free test (`make_report` on `t15_check_01`; its checkpoints are only on Kaggle) and where? | **Monzir runs the report** (Muaaz, 2026-12-21), where the checkpoints are (Kaggle). |
+| 19 | Who starts E−1 and E1 on Kaggle? | **Monzir handles all the runs** (Muaaz, 2026-12-21): E0, E−1, E1 and the free-test report. |
 
 ## Design
 
-_After Q&A._
+_Written 2026-12-21; **approved by Muaaz 2026-12-21**. Branch `feat/t08-temporal-loss` from `main` **after** Monzir's B2 row lands (Q8b, Q9). Facts below checked against `main` `c61414b`._
+
+### Design notes for review (2026-12-21)
+
+The points in this design that most need a check before the OK:
+
+1. **Skipped at λ = 0.** `tgm_mag` is computed only when `lambda_tgm_mag > 0`, so E0 and E−1 run exactly the current code path (needed by Q15). Step 3 proves it: at λ = 0 every loss term and a gradient checksum are bitwise equal to the pre-change code.
+2. **Defaults keep old runs working.** `lambda_tgm_mag` defaults to 0 (old `cfg.json` files load); `crop_losses` reads `lambdas.get("tgm_mag", 0.0)` (`step_profiler.py` and the existing tests that pass `cs.LAMBDAS` are unchanged); the report fills `tgm_mag = 0` for old logs (`t15_check_01`).
+3. **No change to `monitor.py`.** It already NaN-checks every loss key passed to `step_end`; `monitor_history.csv` will not have `tgm_mag` (only `LOSS_KEYS`), but `steps.csv` and TensorBoard will.
+4. **The free test has no PASS / FAIL check.** The report only shows A, A' and C per model: the question is whether the measures separate the models at all.
+5. **λ calibration for E1** (Design 6): λ = (s/2) · N / ((1 − s) · raw term), so the current loss and A' each hold s/2 of the total at E0's final state; λ_temporal comes out as 0.1 exactly when all numbers come from the same clips. Not yet checked: whether the report and validation use the same crop offsets (checked in Step 6, not assumed).
+
+**1. New module `anyup/data/training/tgm_loss.py`** (Q14 name; Q16 file name)
+
+```python
+def _deltas(pred, gt):                     # shared checks + prep
+    # pred, gt: (B, C, t, h, w), same shape, dim 5 → ValueError otherwise (message names the function)
+    p = F.normalize(pred.float(), dim=1)   # unit per location, float32 also under bf16 autocast
+    g = F.normalize(gt.float(), dim=1)
+    return p[:, :, 1:] - p[:, :, :-1], g[:, :, 1:] - g[:, :, :-1]      # (B, C, t-1, h, w) each
+
+def tgm_mag_loss(pred, gt):                # A' — the training term
+    # t < 2 → 0-dim float32 zero (no pair, no NaN)
+    dp, dg = _deltas(pred, gt)
+    return (torch.linalg.vector_norm(dp, dim=1) - torch.linalg.vector_norm(dg, dim=1)).abs().mean()   # over (B, t-1, h, w)
+
+def tgm_abs(pred, gt):                     # A — report metric only (per-channel magnitude, the faithful TGM port)
+    dp, dg = _deltas(pred, gt); return (dp.abs() - dg.abs()).abs().mean()
+def tgm_signed(pred, gt):                  # C — report metric only (signed L1)
+    dp, dg = _deltas(pred, gt); return (dp - dg).abs().mean()
+```
+
+- Plain norm, no smooth eps (Q17): at Δp = 0 the gradient is 0 and finite (checked in torch, Risk 3); there the kept signed loss gives the push.
+- Range of A': [0, 2] per location (both norms lie in [0, 2]). `gt` gets no gradient (teacher is `no_grad`).
+
+**2. `crop_step.crop_losses`** (`crop_step.py:310–315`, Monzir's file, edit OK per Q8e)
+
+- Inside the existing `if t_tok > 1:` block, after "temporal": `lam = lambdas.get("tgm_mag", 0.0)`; if `lam > 0`: `out["tgm_mag"] = sum(tgm_mag_loss(slice_pred(pred, off_items[k], g), gts[k]) for k in range(K)) / K * lam`, added to `loss`; else `out["tgm_mag"] = 0` (0-dim zero, **not computed**). The `t_tok == 1` branch also sets it to zero.
+- Not computing it at λ = 0 makes E0 / E−1 **exactly** the current code path (Q15 needs that), and step 0 of the ramp costs nothing.
+- `LAMBDAS` (`crop_step.py:41`) unchanged; `.get(…, 0.0)` keeps `step_profiler.py` and the tests that pass `cs.LAMBDAS` working. The docstring's list of returned terms gains "tgm_mag".
+
+**3. `crop_train.py`** (Monzir's file)
+
+- `CropTrainConfig`: `lambda_tgm_mag: float = 0.0` next to `lambda_temporal` (default 0 = off: old `cfg.json` files still load, old runs unchanged).
+- `lambdas()`: `tgm_mag = self.lambda_tgm_mag * ramp`, the same ramp as temporal (Q5b).
+- `STEP_COLS` += `"tgm_mag"`, `"lambda_tgm_mag"`; the `_log_step` call passes `lambda_tgm_mag`; TensorBoard `loss/tgm_mag_lambda` next to `loss/temporal_lambda`. `loss/tgm_mag` and `val/tgm_mag` come for free from the existing loops over `last` / `val_res`.
+- `validate()`: the key tuple at `:300` gains `"tgm_mag"`.
+- `monitor.py`: **no change.** Checked: `step_end` takes any loss names and NaN-checks all of them (`monitor.py:220–221`); `monitor_history.csv` keeps only `LOSS_KEYS` (`:24`), so `tgm_mag` is in `steps.csv` and TensorBoard, not in the monitor history. The monitor is shared with `Train_3D_full.ipynb`, so it stays as is.
+
+**4. `crop_report.py`** (Monzir's file; the free test, Q2)
+
+- `_metrics` (`:170`): adds `tgm_mag`, `tgm_abs`, `tgm_signed` (raw, unweighted), next to `tmp` / `motion`, for every model row (bilinear, init, checkpoints, and Monzir's B2 per-frame 2D row once it exists).
+- `TERMS` (`:35`) += `"tgm_mag"`; `read_logs` fills `tgm_mag = 0` for runs whose `steps.csv` / monitor history lack it (`t15_check_01`, E0), so the share plot works on old logs.
+- `plot_eval` and `run_checks`: show the three numbers per model; **no new PASS / FAIL check** (the free test is to see whether they separate the models at all).
+
+**5. `training/Train_3D_crop.ipynb` cell 2:** `lambda_tgm_mag=0.0,` with the compute comment: "A' temporal-magnitude term (T08); > 0 adds ≈ 30 MB (elementwise on the K crop slices, est.), no extra forward pass; ramps with `temporal_warmup_steps`; E1's value is calibrated on E0 (see T08)". E0 / E−1 keep 0.
+
+**6. λ calibration for E1** (Q5, Q5a, Q12: Muaaz computes, Monzir approves). From E0's final checkpoint:
+- From E0's last validation (`val/*`, weighted, 100 val clips): N = val/total − val/temporal; s = val/temporal / val/total (E0's temporal share, ≈ 0.24 expected); T_raw = val/temporal / 0.2.
+- From E0's report (same val videos, first chunk): M_raw = mean `tgm_mag` of the final checkpoint.
+- λ_temporal(E1) = (s/2) · N / ((1 − s) · T_raw); λ_tgm_mag(E1) = (s/2) · N / ((1 − s) · M_raw). At E0's final state, E1's two temporal terms then each hold s/2 of the total, and the other terms keep their weights. Check: λ_temporal(E1) = 0.1 exactly when the numbers come from the same clips.
+- Caveat: the report's crop offsets may differ from validation's (both seeded `seed + 12345`, but not checked to be identical); to check in Step 6, not assumed.
+- Numbers and both λ values go into this file and D-xxx; Monzir approves before E1.
+
+**7. Run settings** (all from the T08 branch, Q15; T15 protocol, Q7):
+
+| Run | `lambda_temporal` | `lambda_tgm_mag` | Who |
+|---|---|---|---|
+| E0 | 0.2 | 0 | Monzir (Q8a) |
+| E−1 | 0 | 0 | Monzir (account Q8d, runs Q19) |
+| E1 | calibrated (≈ 0.1) | calibrated | Monzir; OOM estimate shown before it runs (Q7) |
 
 ## Steps
 
-_After Q&A._
+1. **Regression reference (before any edit).** On the branch's base commit, run `crop_losses` with the tiny CPU student of `tests/test_crop_step.py` on fixed seeded inputs; save every loss term and a gradient checksum (sum of |grad| per parameter, float64) to the scratchpad. Not committed.
+2. **`tgm_loss.py` + `tests/test_tgm_loss.py`.** Run the new tests.
+3. **`crop_step.py` wiring** + new cases in `tests/test_crop_step.py`. Re-run Step 1's script with `tgm_mag` λ = 0: every term and the gradient checksum must be **bitwise equal** to the reference. Then λ > 0: total = old total + tgm_mag, and gradients differ.
+4. **`crop_train.py`** (config, ramp, `STEP_COLS`, `validate`, TensorBoard) + cases in `tests/test_crop_train.py`.
+5. **`crop_report.py`** (metrics, `TERMS`, old-log fill) + cases in `tests/test_crop_report.py`.
+6. **Notebook cell 2** (one config line + comment; no other cell).
+7. **Full local pytest** (Windows CPU); the Linux-only `torchrun` / `forkserver` failures known from T10 are expected and listed, nothing else may fail.
+8. Report to Muaaz; commit only when he says "commit". Then Monzir is told the branch is ready for E0.
+9. **Free test run:** Monzir runs `make_report` on `t15_check_01` with the new metrics, on Kaggle where its checkpoints are (Q18); the numbers come back and are logged here.
+10. After E0: calibration (Design 6), Monzir's approval, OOM estimate for E1, then E−1 and E1.
 
 ## Tests / Regression Checks
 
-_After Q&A._
+`tests/test_tgm_loss.py` (new, CPU):
+- zero when pred = gt, and when pred = 3 · gt (scale-free per location);
+- frozen pred (Δp = 0): loss = mean ‖Δn(G)‖; gradient finite (no NaN) and 0;
+- nearly frozen pred (Δp = 0.06 · Δg direction): gradient non-zero; one SGD step lowers the loss and raises ‖Δp‖;
+- direction blindness documented: pred changing **opposite** to the teacher with the same size gives A' = 0 (why the signed loss stays);
+- t = 1 → 0-dim zero, no NaN; shape / dim errors raise `ValueError`;
+- bf16 inputs → float32 result, finite gradient;
+- metrics: A ≤ C on random inputs (reverse triangle inequality); C = 0 when equal; A' equals a hand-computed value on a 2 × 2 example.
+
+`tests/test_crop_step.py`: λ = 0 → `tgm_mag` = 0 and total = rec + inp + sc + temporal; λ > 0 → `tgm_mag` > 0 is in total and has gradient; T = 2 (one tubelet) → 0.
+
+`tests/test_crop_train.py`: `lambdas()` ramps `tgm_mag` like temporal (0 at step 0, half at 500, full at ≥ 1000); a `cfg.json` without `lambda_tgm_mag` loads (default 0); `STEP_COLS` has the new columns.
+
+`tests/test_crop_report.py`: `_metrics` returns the three new keys; `read_logs` on a `steps.csv` without `tgm_mag` gives 0, and the share plot runs.
+
+**Regression check (Step 3):** λ = 0 gives bitwise-equal loss terms and gradient checksum vs the pre-change code on the same inputs (CPU, float32).
 
 ## Done When
 
-_After Q&A._
+- [ ] Steps 1–7 done; new tests pass; full local pytest shows only the known Linux-only failures.
+- [ ] Bitwise λ = 0 regression check passed and logged with its numbers.
+- [ ] Branch pushed and Monzir told it is ready for E0 (after Muaaz says "commit").
+- [ ] Free test run done and its numbers logged here (Step 9).
+- [ ] E0, E−1, E1 done; E1's λ approved by Monzir; keep / reject decision for A' by Q6's rule, logged here and in DECISIONS.md.
 
 ## Implementation Log
 
@@ -191,3 +297,9 @@ _After Q&A._
 - 2026-12-17 — **TGM feasibility analysis added** (section "Related work 1"), at Muaaz's request ("Analyze the feasibility of integrating Temporal Gradient Matching … do not modify any code"). Read: `anyup/model.py`, `modules/cross_attention3d.py`, `attention_masking3d.py`, `feature_unification3d.py`, `loss.py`, `data/training/crop_step.py`, `crop_train.py`, `clip_dataset.py`, `temporal_dynamics_loss.py`, `losses.py`, `crop_report.py`, `Train_3D_full.ipynb`, the HF VideoMAE config / code. Main findings: the current temporal loss is already signed feature-space TGM; the RGB-gated loss is not in the objective; one tubelet pair per window at T = 4; under-motion 0.37× is the gap a vector-magnitude term (A') would target. No code changed. Status todo → Q&A; Q&A round 1 rewritten from the analysis (Q2–Q7 new; old Q2 "comparison or runs" folded into Q2–Q4, old Q3 → Q6, old Q4/Q5 → Q9/Q8).
 - 2026-12-17 — **Updated after pulling Monzir's `9a13a37`** (his D-057 – D-059, issues v2). This task's decision entry renumbered D-057 → **D-060** (his D-057 landed first). Starting point gains his D-058 / B2 / B4 / B5 / E points; E0 now needs a new run from `anyup_paper.pth` (`t15_check_01` = multi-backbone init, debug only); Q10 (order vs his B1 / B2 work) and Q11 (`data_fps` 15) added.
 - 2026-12-17 — **Q&A round 1 answered** (Muaaz), D-062. Q1: Muaaz picks further papers. Q2: free test yes. Q3: E−1 kept, after B2 + E0 (his concern "λ = 0 makes it image-oriented" discussed: targets are jointly encoded VideoMAE features, 3D layers stay). Q4: A' only, **on top of** the current loss (he first proposed A' as a replacement; discussed: A' is not TGM and ignores direction; the current loss covers size but its squared error rewards damped motion under uncertainty). Q5: 12 / 12 split of the 24 % temporal share; Q5a calibrate on E0's final checkpoint; Q5b same 1000-step ramp. Q6: Exp 3 J&F main + guardrails, motion wins within noise. Q7: Kaggle 2 × T4, 3000 steps, one seed. Q8: message Monzir first (draft in chat). Q9: `feat/t08-temporal-loss`, after his answer. Q10: follow his order. Q11: fps to his list. Risk 5 note added (convex hull allows ≥ 0.80× motion, as bilinear shows). **Open:** Monzir's answers (Q8: shared E0, `crop_report` order, λ owner, Kaggle account, edits in his files); the "within noise" threshold (Q6), once E0 numbers exist. Design / Steps / Tests / Done When follow after his answers.
+- 2026-12-21 — **Q1 closed and Q8 answered** (Muaaz, relaying Monzir), D-063. Q1: no further related work for now; the review stops at TGM. Q8: E0 = one shared 2-GPU run, run by Monzir; Monzir owns the temporal λ; Monzir handles the Kaggle account; editing his files on the T08 branch is OK. Still open: Q8b (`crop_report._metrics` order vs his B2 row); what Monzir's λ ownership means for E1's 12 / 12 split and for T09; the noise threshold (Q6). Branch `fix/t15-review-fixes` deleted locally and on GitHub (T10 cleanup).
+- 2026-12-21 — Follow-ups to Q8 answered (Muaaz), D-063: (Q8b) Monzir's B2 row first, then branch. **Q12 (new):** E1's λ values (λ_temporal 0.2 → ≈ 0.1 and λ_A' for the 12 / 12 split) are computed by Muaaz on E0's final checkpoint and **approved by Monzir** (he owns λ). **Q13 (new):** T09 kept and handed to Monzir. **Q14 (new):** A' is named `tgm_mag` in code and logs. **Q15 (new):** E0 runs from the T08 branch with `tgm_mag` λ = 0 (Muaaz chose (a) over `main` + pinned commit).
+- 2026-12-21 — **Correction to Risk 3 / the pseudocode's gradient caveat** (torch check, CPU, `venv`): at Δp = 0 exactly, both the smooth norm (eps 1e-6) and the plain norm give gradient 0 (no NaN); at Δp = 0.06 × Δg the gradient is ≈ unit length. So the smooth norm does not give a frozen output a gradient, as the analysis claimed; the kept signed loss does. The planned test "gradient not zero for a frozen pred" becomes "no NaN at Δp = 0, and a non-zero gradient at a nearly frozen pred".
+- 2026-12-21 — Q16 `tgm_loss.py`, Q17 plain norm; Design / Steps / Tests / Done When written now, code after Monzir's B2 row (Muaaz). Checked for the design: `monitor.step_end` takes any loss key and NaN-checks it, but `monitor_history.csv` keeps only `LOSS_KEYS` (so no monitor change); `step_profiler.py` and tests pass `cs.LAMBDAS` (so `.get("tgm_mag", 0.0)`); old `cfg.json` / `steps.csv` need defaults; no T15 checkpoints are stored locally (Q18 open). Waiting for Muaaz's OK on the design.
+- 2026-12-21 — Q18 answered: Monzir runs the free-test report on Kaggle (Step 9 updated). The five review notes from chat added to Design ("Design notes for review"), at Muaaz's request. Design OK still pending.
+- 2026-12-21 — **Design approved** (Muaaz). Q19: Monzir handles all runs (E0, E−1, E1, free-test report). Status Q&A → **blocked**: the branch and code start once Monzir's B2 row is on `main` (Q8b; `origin/main` still `c61414b` at 2026-12-21). Open: the noise threshold (Q6), once E0 exists.
