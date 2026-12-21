@@ -72,11 +72,48 @@ def test_lambdas_warmup():
         CropTrainConfig(batch=3, windows_per_clip=2).check()
 
 
+def test_tgm_mag_lambda_off_by_default_ramps_and_checked(tmp_path):
+    """T08: λ_tgm_mag defaults to 0, ramps like temporal, must be >= 0; an old cfg.json without it loads."""
+    assert CropTrainConfig().lambdas(5000)["tgm_mag"] == 0.0
+    c = CropTrainConfig(temporal_warmup_steps=1000, lambda_tgm_mag=0.08)
+    assert c.lambdas(0)["tgm_mag"] == 0 and c.lambdas(500)["tgm_mag"] == pytest.approx(0.04)
+    assert c.lambdas(1000)["tgm_mag"] == pytest.approx(0.08) and c.lambdas(5000)["tgm_mag"] == pytest.approx(0.08)
+    with pytest.raises(ValueError, match="lambda_tgm_mag"):
+        CropTrainConfig(lambda_tgm_mag=-0.1).check()
+    old = {k: v for k, v in asdict(CropTrainConfig()).items() if k != "lambda_tgm_mag"}   # a pre-T08 cfg.json
+    p = tmp_path / "old.json"
+    p.write_text(json.dumps(old))
+    assert CropTrainConfig.from_json(p).lambda_tgm_mag == 0.0
+
+
+def test_steps_csv_refuses_other_columns(tmp_path):
+    """T08 added columns: appending to a pre-T08 steps.csv (resume) would shift every value, so it is refused."""
+    from anyup.data.training.crop_train import STEP_COLS, _log_step
+    row = {c: 1.0 for c in STEP_COLS}
+    _log_step(tmp_path / "steps.csv", row)
+    _log_step(tmp_path / "steps.csv", row)                                # same columns: appends
+    assert len((tmp_path / "steps.csv").read_text().splitlines()) == 3
+    old = tmp_path / "old_steps.csv"
+    old.write_text("step,total,rec,inp,sc,temporal,lambda_temporal,grad_norm,lr,s_step,data_wait\n")
+    with pytest.raises(RuntimeError, match="columns"):
+        _log_step(old, row)
+
+
 def test_config_json_refuses_unknown_keys(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"batch": 2, "bacth": 4}))
     with pytest.raises(ValueError, match="bacth"):
         CropTrainConfig.from_json(p)
+
+
+def test_run_with_tgm_mag_logs_it(videos, tmp_path):
+    """T08: λ_tgm_mag > 0 reaches the loss, validation and steps.csv; λ columns follow the ramp."""
+    import csv
+    res = run(_cfg(videos, tmp_path, lambda_tgm_mag=0.1), teacher=_tiny_teacher(), log=lambda *a, **k: None)
+    assert res["last_losses"]["tgm_mag"] > 0 and np.isfinite(res["val"]["tgm_mag"]) and res["val"]["tgm_mag"] > 0
+    rows = list(csv.DictReader(open(tmp_path / "logs" / "steps.csv")))
+    assert [float(r["lambda_tgm_mag"]) for r in rows] == pytest.approx([0.0, 0.05, 0.1, 0.1])   # warm-up 2 steps
+    assert float(rows[0]["tgm_mag"]) == 0.0 and float(rows[-1]["tgm_mag"]) > 0
 
 
 @pytest.mark.parametrize("sc,windows,ckpt", [("guide", 1, True), ("feat", 2, False)])

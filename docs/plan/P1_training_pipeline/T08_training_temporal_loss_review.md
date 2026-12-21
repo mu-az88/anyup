@@ -4,8 +4,8 @@
 |---|---|
 | Task ID | T08_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
-| Branch | `feat/t08-temporal-loss` (planned; created by Muaaz after Monzir answers, Q8/Q9) |
-| Status | blocked (design approved 2026-12-21; code starts when Monzir's B2 row is on `main`) |
+| Branch | `feat/t08-temporal-loss` (created 2026-12-21 from `main` `ab9ea71`) |
+| Status | in progress (design approved 2026-12-21; B2 row dropped by Monzir, so no longer blocked) |
 | Depends on | T01_training (the current loss, D-032); T15 (Monzir, P2_optimization: the crop-as-target training that uses it, D-048) |
 | Blocks | T09_training (λ tuning comes last, after the loss is settled) |
 
@@ -178,11 +178,14 @@ _Round 1 open (2026-12-17). Questions 2–7 come from the TGM analysis above._
 | 19 | Who starts E−1 and E1 on Kaggle? | **Monzir handles all the runs** (Muaaz, 2026-12-21): E0, E−1, E1 and the free-test report. |
 | 20 | `REPO_BRANCH` in `Train_3D_crop.ipynb` (it clones `main`, so E0 would run without the T08 code)? | **Set it to `feat/t08-temporal-loss` on the branch; set it back to `main` at merge** (Muaaz, 2026-12-21). |
 | 21 | Run names for E0 / E−1 / E1? | **Monzir picks them** (Muaaz, 2026-12-21); logged here when known. |
-| 22 | Teacher and `data_fps` for E0 / E−1 / E1, if Monzir's B1 run (V-JEPA 2.1 teacher) changes them first? | **Muaaz confirms with Monzir** (2026-12-21). All three runs use the same settings, fixed before E0 starts. _Answer pending._ |
+| 22 | Teacher and `data_fps` for E0 / E−1 / E1, if Monzir's B1 run (V-JEPA 2.1 teacher) changes them first? | **Muaaz confirms with Monzir** (2026-12-21). All three runs use the same settings, fixed before E0 starts. Monzir's next training run uses V-JEPA 2.1 as the teacher and waits for T08 (his D-060 / D-061 on `new-experiments`), so E0 may need that teacher. Message drafted 2026-12-21. _Answer pending._ |
+| 23 | Monzir dropped the B2 row (his D-062 on `new-experiments`, not on `main`): start now or wait for his merge? | **Start now, branch from current `main`** (Muaaz, 2026-12-21). Only overlap: his DDP test fix in `tests/test_crop_train.py`. |
+| 24 | Number clash: his `new-experiments` uses D-060 – D-063 and S31, already used on `main`. | **Monzir renumbers his entries when he merges** (Muaaz, 2026-12-21): ours have been on `main` first (same rule as D-060's renumbering). |
+| 25 | His D-060 (2026-12-17: λ tuning unassigned, no T09 row) vs our D-063 (2026-12-21: Monzir owns λ and T09). | **Our D-063 stands** (newer, from Muaaz); Monzir updates his D-060 at merge (Muaaz, 2026-12-21). |
 
 ## Design
 
-_Written 2026-12-21; **approved by Muaaz 2026-12-21**. Branch `feat/t08-temporal-loss` from `main` **after** Monzir's B2 row lands (Q8b, Q9). Facts below checked against `main` `c61414b`._
+_Written 2026-12-21; **approved by Muaaz 2026-12-21**. Branch `feat/t08-temporal-loss` from `main` `ab9ea71` (the B2 row it waited for was dropped by Monzir, so Q8b no longer applies; Q23). Facts below checked against `main` `c61414b`._
 
 ### Design notes for review (2026-12-21)
 
@@ -229,13 +232,14 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 - `lambdas()`: `tgm_mag = self.lambda_tgm_mag * ramp`, the same ramp as temporal (Q5b).
 - `STEP_COLS` += `"tgm_mag"`, `"lambda_tgm_mag"`; the `_log_step` call passes `lambda_tgm_mag`; TensorBoard `loss/tgm_mag_lambda` next to `loss/temporal_lambda`. `loss/tgm_mag` and `val/tgm_mag` come for free from the existing loops over `last` / `val_res`.
 - `validate()`: the key tuple at `:300` gains `"tgm_mag"`.
+- Added in implementation (debug checks, 2026-12-21): `check()` refuses `lambda_tgm_mag < 0`; `_log_step` refuses to append to a `steps.csv` whose header differs from `STEP_COLS` (resuming a pre-T08 run would shift every column). Cost: one first-line read per step (< 1 ms vs 7.8 s/step).
 - `monitor.py`: **no change.** Checked: `step_end` takes any loss names and NaN-checks all of them (`monitor.py:220–221`); `monitor_history.csv` keeps only `LOSS_KEYS` (`:24`), so `tgm_mag` is in `steps.csv` and TensorBoard, not in the monitor history. The monitor is shared with `Train_3D_full.ipynb`, so it stays as is.
 
 **4. `crop_report.py`** (Monzir's file; the free test, Q2)
 
 - `_metrics` (`:170`): adds `tgm_mag`, `tgm_abs`, `tgm_signed` (raw, unweighted), next to `tmp` / `motion`, for every model row (bilinear, init, checkpoints, and Monzir's B2 per-frame 2D row once it exists).
-- `TERMS` (`:35`) += `"tgm_mag"`; `read_logs` fills `tgm_mag = 0` for runs whose `steps.csv` / monitor history lack it (`t15_check_01`, E0), so the share plot works on old logs.
-- `plot_eval` and `run_checks`: show the three numbers per model; **no new PASS / FAIL check** (the free test is to see whether they separate the models at all).
+- `TERMS` (`:35`) += `"tgm_mag"`. Old logs without it (`t15_check_01`, monitor history): ~~`read_logs` fills 0~~ not needed, `plot_curves` already maps a missing key to 0 in the share plot; `run_checks`' share check reads it with `.get` (implementation, 2026-12-21).
+- The three numbers per model go into the `report.md` table and `report.json`; ~~`plot_eval`~~ figure unchanged (implementation, 2026-12-21: simpler). **No new PASS / FAIL check** (the free test is to see whether they separate the models at all).
 
 **5. `training/Train_3D_crop.ipynb`:** cell 1 `REPO_BRANCH = "feat/t08-temporal-loss"` on the branch, **back to `main` at merge** (Q20, as T10 / C9). Cell 2: `lambda_tgm_mag=0.0,` with the compute comment: "A' temporal-magnitude term (T08); > 0 adds ≈ 30 MB (elementwise on the K crop slices, est.), no extra forward pass; ramps with `temporal_warmup_steps`; E1's value is calibrated on E0 (see T08)". E0 / E−1 keep 0.
 
@@ -308,3 +312,12 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 - 2026-12-21 — Q18 answered: Monzir runs the free-test report on Kaggle (Step 9 updated). The five review notes from chat added to Design ("Design notes for review"), at Muaaz's request. Design OK still pending.
 - 2026-12-21 — **Design approved** (Muaaz). Q19: Monzir handles all runs (E0, E−1, E1, free-test report). Status Q&A → **blocked**: the branch and code start once Monzir's B2 row is on `main` (Q8b; `origin/main` still `c61414b` at 2026-12-21). Open: the noise threshold (Q6), once E0 exists.
 - 2026-12-21 — Q20: `REPO_BRANCH` → `feat/t08-temporal-loss` on the branch, back to `main` at merge (Design 5, Step 6, Done When updated). Q21: Monzir picks the run names. Q22: Muaaz confirms E0's teacher / `data_fps` with Monzir (pending).
+- 2026-12-21 — **Facts changed** (Monzir's unmerged `new-experiments`, D-060 – D-070): B2 row dropped (his D-062); his V-JEPA teacher run and next training wait for T08 (his D-060 / D-061: "the loss function is too random"); D-060 – D-063 and S31 clash with `main`; his D-060 says λ unassigned. Q23–Q25 answered (start now; he renumbers; our D-063 stands). Status blocked → **in progress**. Branch `feat/t08-temporal-loss` created from `main` `ab9ea71`. Message to Monzir drafted in chat (Q22, numbering, λ owner, branch).
+- 2026-12-21 — **Step 1 (regression reference).** Script `t08_regression_ref.py` (scratchpad, not committed): `crop_losses` with the tiny CPU fixtures of `tests/test_crop_step.py`, Bc 2, K 2, 3 cases (T 4 sc guide, T 4 sc feat, T 2 sc guide); every loss term + per-parameter Σ|grad| (float64), stored as float hex. 71 parameters with gradient per case; ≈ 1 min 50 s on CPU. Repeated run: **bitwise identical** (deterministic). Values (T4 guide): rec 0.139916, inp 0.007629, sc 9.4e-9, temporal 0.115111, total 0.262656.
+- 2026-12-21 — **Step 2.** `anyup/data/training/tgm_loss.py` (`tgm_mag_loss` = A', `tgm_abs` = A, `tgm_signed` = C; shared `_deltas`, float32, 0 for one tubelet) + `tests/test_tgm_loss.py`: **14 passed** (2.7 s).
+- 2026-12-21 — **Step 3.** `crop_step.crop_losses`: `tgm_mag` term after "temporal", only when `lambdas.get("tgm_mag", 0) > 0`; else a zero, not computed. **Regression check: bitwise equal** to the Step 1 reference with `{"tgm_mag": 0.0}` and with the key missing: 228 values (15 loss terms + 213 gradient checksums over 3 cases), plus `tgm_mag` = 0 in all cases. `tests/test_crop_step.py` +3 tests (off by default / at 0; on: adds to total, other terms unchanged, has gradient; 0 for one tubelet): **14 passed**.
+- 2026-12-21 — **Step 4.** `crop_train.py`: `lambda_tgm_mag = 0.0`, same ramp, `STEP_COLS` + `tgm_mag`, `lambda_tgm_mag`, `validate` key, TensorBoard `loss/tgm_mag_lambda`; plus two debug checks (Design 3, added). `tests/test_crop_train.py` +3 tests (ramp / default / λ ≥ 0 / pre-T08 `cfg.json` loads; `steps.csv` header refusal; a 4-step CPU run with λ 0.1: `tgm_mag` > 0 in loss, validation and `steps.csv`, λ column 0 / 0.05 / 0.1 / 0.1): **10 passed** (62 s; Linux-only `test_ddp_two_processes_cpu` deselected).
+- 2026-12-21 — **Step 5.** `crop_report.py`: `_metrics` + `tgm_mag`, `tgm_abs`, `tgm_signed`; `TERMS` + `tgm_mag`; `report.md` table columns; share check `.get` for old logs (it raised `KeyError` on them: found by `test_verdicts`). `tests/test_crop_report.py` +1 test (old logs plot) and new asserts in `test_metrics_know_good_from_bad` (0 for a perfect output, larger for noise, A ≤ C, A' of a frozen output = teacher's mean change). **6 passed** with `PYTHONUTF8=1`. **Found, pre-existing (not T08):** `make_report` writes `report.md` with `write_text` and no encoding, so on Windows (cp1256) `test_full_report` and `test_report_rec_equals_training_validation` fail with `UnicodeEncodeError` on `→`; same failure on the unchanged file (checked with `git stash`). Kaggle / Linux (UTF-8) unaffected. Fix not made: asked Muaaz.
+- 2026-12-21 — **Step 6.** `training/Train_3D_crop.ipynb`: cell 1 `REPO_BRANCH = "feat/t08-temporal-loss"` (Q20, back to `main` at merge); cell 2 `lambda_tgm_mag=0.0` + compute comment. Two JSON lines changed; file's `\uXXXX` escape style kept; cells 1–2 compile.
+- 2026-12-21 — **Step 7 (full local pytest, Windows CPU).** **502 passed, 6 skipped, 5 failed** in 163 s (`tests/test_step_profiler.py` left out: `psutil` is not installed in the local venv, collection error, not T08). The 5 failures are all known and not T08: `test_crop_train.py::test_ddp_two_processes_cpu` (Linux-only `torchrun`), `test_clip_dataset.py::test_loader_with_workers_is_deterministic` and `::test_workers_do_not_freeze_after_a_decode_in_this_process` (Linux-only `forkserver`, as in T10), `test_crop_report.py::test_full_report` and `::test_report_rec_equals_training_validation` (pre-existing Windows encoding bug, Step 5; both pass with `PYTHONUTF8=1`). Steps 1–7 done; waiting for Muaaz (commit, encoding fix question).
+- 2026-12-21 — **Encoding fix** (Muaaz: fix it here). `crop_report.make_report` writes `report.md` and `report.json` with `encoding="utf-8"`. `tests/test_crop_report.py` now **6 passed without `PYTHONUTF8`** (47 s). Full-suite failures drop to the 3 Linux-only ones. Untracked `weights/anyup3d_init.pth` (recreated by `tests/conftest.py`, D-058) stays out of the commit.

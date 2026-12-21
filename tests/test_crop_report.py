@@ -65,6 +65,13 @@ def test_metrics_know_good_from_bad():
     assert noisy["rec"] > good["rec"] and noisy["tmp"] > good["tmp"]
     frozen = rp._metrics(full[:, :, :1].expand(-1, -1, 2, -1, -1), clip, cfg, "cpu")
     assert frozen["motion"] < 1e-6
+    # T08 free test: A', A, C are 0 for a perfect output, larger for noise; A' of a frozen output = teacher's change
+    for k in ("tgm_mag", "tgm_abs", "tgm_signed"):
+        assert good[k] < 1e-6 and noisy[k] > good[k] and frozen[k] > 0, k
+    assert good["tgm_abs"] <= good["tgm_signed"] + 1e-7 and noisy["tgm_abs"] <= noisy["tgm_signed"]
+    gts = clip["gts"].float()
+    dn = torch.nn.functional.normalize(gts, dim=1)
+    assert frozen["tgm_mag"] == pytest.approx(float((dn[:, :, 1:] - dn[:, :, :-1]).norm(dim=1).mean()), rel=1e-5)
 
 
 def _fake(final_rec, init=.12, n=100, **over):
@@ -79,6 +86,14 @@ def _fake(final_rec, init=.12, n=100, **over):
                                                     "3000": mk(final_rec, .03, **over)})
     return dict(steps=steps, val=[], monitor=[]), cfg, dict(val=val, train={}, steps=[1000, 2000, 3000],
                                                            weights={"a": .1})
+
+
+def test_curves_plot_old_logs_without_tgm_mag(tmp_path):
+    """T08: runs logged before tgm_mag existed (t15_check_01, monitor history) still plot; the term counts as 0."""
+    logs, cfg, _ = _fake(.10)
+    assert "tgm_mag" not in logs["steps"][0]
+    rp.plot_curves(logs, cfg, tmp_path / "c.png")
+    assert (tmp_path / "c.png").stat().st_size > 200
 
 
 def test_verdicts():

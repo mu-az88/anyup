@@ -56,7 +56,9 @@ class CropTrainConfig:
     lambda_inp: float = 0.1
     lambda_sc: float = 0.1
     lambda_temporal: float = 0.2
-    temporal_warmup_steps: int = 1000   # O3: λ_temporal ramps 0 → full over these steps, from step 0
+    lambda_tgm_mag: float = 0.0     # T08 A' (amount of change vs the teacher); 0 = off, not computed. > 0 adds
+                                    #   ≈ 30 MB (est.); E1's value is calibrated on E0 (T08 Design 6)
+    temporal_warmup_steps: int = 1000   # O3: λ_temporal (and λ_tgm_mag, T08) ramp 0 → full over these steps, from step 0
     # ── optimisation ──────────────────────────────────────────────────────
     lr: float = 2e-4
     weight_decay: float = 1e-4
@@ -91,7 +93,8 @@ class CropTrainConfig:
     def lambdas(self, step: int) -> Dict[str, float]:
         w = self.temporal_warmup_steps
         ramp = 1.0 if w <= 0 else min(1.0, step / w)
-        return dict(rec=self.lambda_rec, inp=self.lambda_inp, sc=self.lambda_sc, temporal=self.lambda_temporal * ramp)
+        return dict(rec=self.lambda_rec, inp=self.lambda_inp, sc=self.lambda_sc, temporal=self.lambda_temporal * ramp,
+                    tgm_mag=self.lambda_tgm_mag * ramp)
 
     def check(self):
         if self.batch % self.windows_per_clip:
@@ -101,6 +104,8 @@ class CropTrainConfig:
             raise ValueError(f"CropTrainConfig: sc must be one of {cs.SC_VARIANTS}, got {self.sc!r}")
         if self.teacher_px % 16 or self.T % 2:
             raise ValueError(f"CropTrainConfig: teacher_px {self.teacher_px} (multiple of 16), T {self.T} (even)")
+        if self.lambda_tgm_mag < 0:                                            # T08
+            raise ValueError(f"CropTrainConfig: lambda_tgm_mag must be >= 0 (0 = off), got {self.lambda_tgm_mag}")
         return self
 
     @classmethod
@@ -251,13 +256,20 @@ def _set_rng_state(st, gen):
         torch.cuda.set_rng_state(st["cuda"])
 
 
-STEP_COLS = ("step", "total", "rec", "inp", "sc", "temporal", "lambda_temporal", "grad_norm", "lr", "s_step", "data_wait")
+STEP_COLS = ("step", "total", "rec", "inp", "sc", "temporal", "tgm_mag", "lambda_temporal", "lambda_tgm_mag", "grad_norm",
+             "lr", "s_step", "data_wait")   # T08 added tgm_mag, lambda_tgm_mag
 
 
 def _log_step(path, row):
     """Every step of rank 0 -> steps.csv (the monitor keeps 1 step in log_every: too noisy to judge the loss).
     Appended and closed each step, so a killed session keeps it; a resumed run may repeat steps (last one wins)."""
     new = not path.exists()
+    if not new:                                    # T08: a run resumed with other columns would write shifted rows
+        with open(path) as f:
+            head = f.readline().strip()
+        if head != ",".join(STEP_COLS):
+            raise RuntimeError(f"_log_step: {path} has columns [{head}], this code writes [{','.join(STEP_COLS)}]; "
+                               f"resume with the code that started the run, or move the old steps.csv away")
     with open(path, "a") as f:
         if new:
             f.write(",".join(STEP_COLS) + "\n")
@@ -297,7 +309,8 @@ def validate(cfg, teacher, student, names, rank, world, device, amp_dtype, log=p
             sums[k] = sums.get(k, 0.0) + float(v) * view.shape[0]
         n += view.shape[0]
     n_all = _all_sum(float(n), device, world)
-    res = {k: _all_sum(sums.get(k, 0.0), device, world) / max(n_all, 1) for k in ("total", "rec", "inp", "sc", "temporal")}
+    res = {k: _all_sum(sums.get(k, 0.0), device, world) / max(n_all, 1)
+           for k in ("total", "rec", "inp", "sc", "temporal", "tgm_mag")}
     res["clips"] = n_all
     student.train()
     return res
@@ -444,6 +457,7 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
                          grad_scale=scaler.get_scale() if step % cfg.log_every == 0 else None)
         if main:
             _log_step(log_dir / "steps.csv", dict(step=step, **last, lambda_temporal=cfg.lambdas(step)["temporal"],
+                      lambda_tgm_mag=cfg.lambdas(step)["tgm_mag"],
                       grad_norm=float(gn), lr=opt.param_groups[0]["lr"], s_step=win["step"][-1], data_wait=win["data"][-1]))
         if step % cfg.log_every == 0:
             stats = _gather((peak_alloc, sum(win["step"]) / len(win["step"]), sum(win["data"]) / len(win["data"]),
@@ -454,6 +468,7 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
                 for k, v in last.items():
                     writer.add_scalar(f"loss/{k}", v, step)
                 writer.add_scalar("loss/temporal_lambda", cfg.lambdas(step)["temporal"], step)
+                writer.add_scalar("loss/tgm_mag_lambda", cfg.lambdas(step)["tgm_mag"], step)     # T08
                 writer.add_scalar("data/epoch", epoch, step)
                 writer.add_scalar("data/bad_chunks_rank0", bad_chunks, step)           # kept for older runs' dashboards
                 writer.add_scalar("data/bad_chunks_all_ranks", sum(bads), step)     # T10_training

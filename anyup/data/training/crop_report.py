@@ -6,6 +6,8 @@
      rec      the training reconstruction loss per clip (↓)        cos  cosine to the teacher's crop features (↑)
      tmp      temporal dynamics loss (↓)                           motion  |change over time| / teacher's (1 = same,
                                                                            < 1 frozen, > 1 flickers)
+     tgm_mag / tgm_abs / tgm_signed   T08 free test: A' (amount of change vs the teacher, the training term
+              when lambda_tgm_mag > 0), A (per channel, sign ignored), C (signed L1) on the change over time (↓)
      sc_err   1 − cos between the outputs for the normal and the AnyUp-2D-augmented guide (↓ = robust)
      rec_wrong_guide  rec with another clip's frames as guide: must be worse, or the model ignores the image
 3. Pictures: teacher / bilinear / init / trained features in the same colours, and error maps.
@@ -29,10 +31,11 @@ import torch.nn.functional as F
 from anyup.data.training import crop_step as cs
 from anyup.data.training import crop_train as ct
 from anyup.data.training.temporal_dynamics_loss import temporal_dynamics_loss
+from anyup.data.training.tgm_loss import tgm_abs, tgm_mag_loss, tgm_signed
 from anyup.model import AnyUp
 
 REPO = Path(__file__).resolve().parents[3]
-TERMS = ("rec", "inp", "sc", "temporal")
+TERMS = ("rec", "inp", "sc", "temporal", "tgm_mag")   # a term missing from older logs counts as 0 (plot_curves)
 MODULES = ("image_encoder", "query_encoder", "key_encoder", "key_features_encoder", "aggregation", "cross_decode")
 
 
@@ -177,6 +180,8 @@ def _metrics(pred, clip, cfg, device) -> Dict[str, float]:
         m["tmp"] = float(temporal_dynamics_loss(ps, gts))
         d = lambda v: (F.normalize(v, dim=1)[:, :, 1:] - F.normalize(v, dim=1)[:, :, :-1]).norm(dim=1).mean()
         m["motion"] = float(d(ps) / d(gts).clamp_min(1e-8))
+        m.update(tgm_mag=float(tgm_mag_loss(ps, gts)), tgm_abs=float(tgm_abs(ps, gts)),   # T08 free test (Q2)
+                 tgm_signed=float(tgm_signed(ps, gts)))
     return m
 
 
@@ -333,8 +338,8 @@ def run_checks(logs, cfg, ev=None) -> List[Dict]:
         clip = float(np.mean([g > cfg.grad_clip for g in gn])) if gn else 0
         add("gradients rarely clipped", "PASS" if clip < .5 else "LOOK", f"{100 * clip:.0f} % of steps clipped")
         tail = st[-n:]
-        tot = sum(abs(r[k] or 0) for r in tail for k in TERMS)
-        sh = {k: 100 * sum(abs(r[k] or 0) for r in tail) / max(tot, 1e-12) for k in TERMS}
+        tot = sum(abs(r.get(k) or 0) for r in tail for k in TERMS)   # .get: older logs have no tgm_mag (T08)
+        sh = {k: 100 * sum(abs(r.get(k) or 0) for r in tail) / max(tot, 1e-12) for k in TERMS}
         weak = [k for k, v in sh.items() if v < 1 and cfg.lambdas(10 ** 9)[k] > 0]
         add("every loss term matters (≥ 1 %)", "PASS" if not weak else "LOOK",
             ", ".join(f"{k} {v:.1f} %" for k, v in sh.items()) + (f"; almost no effect: {weak}" if weak else ""))
@@ -456,12 +461,12 @@ def make_report(run_dir, out_dir=None, data_root=None, device=None, teacher=None
     md = [f"# Training report: {cfg.run_name}", "", f"**{verdict}**", "", "| | check | result |", "|---|---|---|"]
     md += [f"| {c['status']} | {c['check']} | {c['text']} |" for c in checks]
     if ev:
-        ks = ("rec", "cos", "tmp", "motion")
-        md += ["", "Means over the val clips:", "", "| model | " + " | ".join(ks) + " |", "|---" * 5 + "|"]
+        ks = ("rec", "cos", "tmp", "motion", "tgm_mag", "tgm_abs", "tgm_signed")
+        md += ["", "Means over the val clips:", "", "| model | " + " | ".join(ks) + " |", "|---" * (len(ks) + 1) + "|"]
         md += [f"| {m} | " + " | ".join("–" if _mean(r, k) is None else f"{_mean(r, k):.4f}" for k in ks) + " |"
                for m, r in ev["val"].items()]
     md += ["", "Limits are rules of thumb. FAIL = stop and find out why; LOOK = check the graph before deciding."]
-    (out / "report.md").write_text("\n".join(md) + "\n")
-    (out / "report.json").write_text(json.dumps(dict(verdict=verdict, checks=checks, eval=ev), indent=1))
+    (out / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")   # Windows default codepage fails on "→"
+    (out / "report.json").write_text(json.dumps(dict(verdict=verdict, checks=checks, eval=ev), indent=1), encoding="utf-8")
     log("\n".join(md))
     return dict(verdict=verdict, checks=checks, eval=ev)

@@ -13,7 +13,8 @@ Geometry. tp = teacher input px, g = tp / 16, r = zoom, S = tp * r (the view):
 Student items vs clips: B student items (windows) come from Bc clips; item b uses clip `clip_idx[b]` and the
 window starting at frame `f0[b]` (tubelet-aligned). One window per clip: clip_idx = 0..B-1. Two windows per
 clip (T15 Q6 B): the teacher passes (view, K crops) are shared by both windows of a clip.
-Losses: rec + temporal (mean over the K crops), input consistency (pred pooled to g vs feats), self-consistency:
+Losses: rec + temporal (+ tgm_mag, T08, only when its lambda > 0) (mean over the K crops), input consistency
+(pred pooled to g vs feats), self-consistency:
     sc="feat"   thesis: noisy view -> teacher -> other feats, same guide
     sc="guide"  AnyUp 2D's method: changed guide (guide_aug_fn), same feats
     sc_out = out grid:  target = pred.detach(), on the shared encoding (cheap)
@@ -32,12 +33,14 @@ from torch.utils.checkpoint import checkpoint
 
 from anyup.backbones import interpolate_videomae_pos
 from anyup.data.training.temporal_dynamics_loss import temporal_dynamics_loss
+from anyup.data.training.tgm_loss import tgm_mag_loss
 from anyup.loss import Cosine_MSE
 from anyup.model import AnyUp
 
 # Same model as Train_3D_full.ipynb cell 3 / 13 (cfg defaults).
 MODEL_KWARGS = dict(input_dim=3, qk_dim=128, num_heads=4, window_ratio=0.1, kernel_size_lfu=5, t_k=3, window_t=3)
 # Full lambdas (Train_3D_full cell 3); the training script ramps "temporal" over its warm-up.
+# No "tgm_mag" key: crop_losses reads lambdas.get("tgm_mag", 0.0), so the term is off (not computed) here (T08).
 LAMBDAS = dict(rec=1.0, inp=0.1, sc=0.1, temporal=0.2)
 AUG_NOISE = 0.05            # sc="feat": view + 0.05 * randn (Train_3D_full cell 25)
 SC_VARIANTS = ("feat", "guide")
@@ -267,8 +270,9 @@ def crop_losses(teacher: Teacher, student: nn.Module, view: torch.Tensor, offset
     clip_idx per student item: its clip in `view`; default 0..Bc-1 (one window per clip)
     sc       "feat" or "guide"; guide_aug_fn(guide (B, 3, T, G, G)) -> changed guide (sc="guide")
     student_ctx  context manager around the student part (the profiler's offload hooks); default none
-    Returns weighted terms {"rec", "inp", "sc", "temporal"} and "total" (0-dim tensors); "temporal" is 0 for
-    a 1-tubelet window."""
+    Returns weighted terms {"rec", "inp", "sc", "temporal", "tgm_mag"} and "total" (0-dim tensors); "temporal" and
+    "tgm_mag" are 0 for a 1-tubelet window; "tgm_mag" (T08 A') is 0 and not computed when
+    lambdas.get("tgm_mag", 0) is 0."""
     if sc not in SC_VARIANTS:
         raise ValueError(f"crop_losses: sc must be one of {SC_VARIANTS}, got {sc!r}")
     if sc == "guide" and guide_aug_fn is None:
@@ -313,6 +317,14 @@ def crop_losses(teacher: Teacher, student: nn.Module, view: torch.Tensor, offset
             loss = loss + out["temporal"]
         else:
             out["temporal"] = torch.zeros((), device=loss.device)
+        lam_mag = lambdas.get("tgm_mag", 0.0)                                   # T08 A'; ramps with "temporal"
+        if t_tok > 1 and lam_mag > 0:      # > 0 adds ≈ 30 MB at K 4 / batch 2 (est., elementwise, no extra pass);
+                                           #   set by CropTrainConfig.lambda_tgm_mag (crop_train.py, notebook cell 2)
+            mag = sum(tgm_mag_loss(slice_pred(pred, off_items[k], g), gts[k]) for k in range(K))
+            out["tgm_mag"] = mag / K * lam_mag
+            loss = loss + out["tgm_mag"]
+        else:                              # λ 0: not computed, so E0 / E−1 run exactly the pre-T08 code path
+            out["tgm_mag"] = torch.zeros((), device=loss.device)
         out["total"] = loss
         tick("loss")
     return out

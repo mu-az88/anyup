@@ -141,3 +141,36 @@ def test_only_out_proj_gets_no_gradient(teacher, sc, sc_out):
     assert no_grad == ["anyup.cross_decode.m.cross_attn.attention.out_proj.bias",
                        "anyup.cross_decode.m.cross_attn.attention.out_proj.weight"]
     assert sorted(cs.freeze_unused(st)) == no_grad
+
+
+# ── T08_training: the A' term "tgm_mag" ───────────────────────────────────────────────────────────────
+def test_tgm_mag_off_by_default_and_at_zero(teacher):
+    """No key / λ 0: "tgm_mag" is a zero and total is the four old terms (bitwise check: T08 log, Step 3)."""
+    teacher.set_grid(2)
+    view, offs = torch.rand(1, 16, 3, 64, 64), torch.zeros(2, 1, 2, dtype=torch.long)
+    for lam in (cs.LAMBDAS, dict(cs.LAMBDAS, tgm_mag=0.0)):
+        out = _losses(teacher, view, offs, lambdas=lam)
+        assert float(out["tgm_mag"]) == 0.0
+        assert float(out["total"]) == float(out["rec"] + out["inp"] + out["sc"] + out["temporal"])
+
+
+def test_tgm_mag_on_adds_to_total_and_gets_gradient(teacher):
+    teacher.set_grid(2)
+    view, offs = torch.rand(1, 16, 3, 64, 64), torch.zeros(2, 1, 2, dtype=torch.long)
+    off = _losses(teacher, view, offs)
+    st = _student()
+    on = cs.crop_losses(teacher, st, view, offs, T=4, r=2, guide_px=16, sc="guide", sc_out=8,
+                        lambdas=dict(cs.LAMBDAS, tgm_mag=0.5), guide_aug_fn=lambda g: g * 0.9 + 0.05)
+    assert float(on["tgm_mag"]) > 0
+    for k in ("rec", "inp", "sc", "temporal"):                     # same student seed and inputs: other terms equal
+        assert torch.allclose(on[k], off[k]), k
+    assert torch.allclose(on["total"], off["total"] + on["tgm_mag"])
+    on["tgm_mag"].backward()
+    assert any(p.grad is not None and float(p.grad.abs().sum()) > 0 for p in st.parameters())
+
+
+def test_tgm_mag_zero_for_one_tubelet(teacher):
+    teacher.set_grid(2)
+    out = _losses(teacher, torch.rand(1, 16, 3, 64, 64), torch.zeros(2, 1, 2, dtype=torch.long), T=2,
+                  lambdas=dict(cs.LAMBDAS, tgm_mag=0.5))
+    assert float(out["tgm_mag"]) == 0.0
