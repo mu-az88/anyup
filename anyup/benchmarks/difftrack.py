@@ -10,6 +10,7 @@ This file only adds:
 from __future__ import annotations
 
 import argparse
+import base64
 import gc
 import math
 from typing import Callable, Dict, List, Optional
@@ -91,7 +92,13 @@ def load_pipe(model: str, device: str):
     return pipe
 
 
-def run_official(et, pkl: str, out_dir: str, n_videos: Optional[int], device: str = "cuda:0", record: bool = True) -> Dict:
+class _Stop(Exception):
+    pass
+
+
+def run_official(et, pkl: str, out_dir: str, n_videos: Optional[int], device: str = "cuda:0", record: bool = True,
+                 todo: Optional[List[int]] = None, states: Optional[Dict[int, str]] = None,
+                 on_video: Optional[Callable[[Dict], bool]] = None) -> Dict:
     """
     Official main() with the settings of scripts/point_tracking/cogvideox_t2v_2b_davis.sh (no videos drawn).
 
@@ -99,18 +106,40 @@ def run_official(et, pkl: str, out_dir: str, n_videos: Optional[int], device: st
     n_videos : the FIRST n videos (None = 30). The random generator runs on through the videos, so only a prefix of the
                list gives the official result.
     record   : keep the descriptors of every chunk on the CPU (≈ 190 MB per chunk, ≈ 0.5–1.8 GB per video).
-    → {"videos": [dict(chunks, query_points, gt_occluded, gt_tracks, pred_tracks, metrics)], "workarounds": [...]}
+    todo     : run only these videos (increasing indices), each with the random numbers of the full official run. Needs
+               `states` for every video that does not directly follow the one before it.
+    states   : {index: state of the random generator before that video}; each video comes with "next_state", the state
+               before the video after it.
+    on_video : called after each video; the video is then dropped from memory. Return True to end the run.
+    → {"videos": [dict(index, name, next_state, chunks, query_points, gt_occluded, gt_tracks, pred_tracks, metrics)], "workarounds": [...]}
     """
     videos, chunks = [], []
     saved = (et.load_pipe, et.TAPVid, et.process_chunk, et.compute_tapvid_metrics)
     _, dataset_cls, process_chunk, metrics = saved
 
-    class FirstVideos(dataset_cls):
-        def __len__(self):
+    run = dict(order=[], names=[], done=0, new=True, generator=None)
+
+    class SomeVideos(dataset_cls):
+        def __init__(self, args):
+            super().__init__(args)
             n = super().__len__()
-            return n if n_videos is None else min(n, n_videos)
+            run["names"] = list(self.video_names)
+            run["order"] = list(range(n if n_videos is None else min(n, n_videos))) if todo is None else list(todo)
+
+        def __len__(self):
+            return len(run["order"])
+
+        def __getitem__(self, i):
+            return super().__getitem__(run["order"][i])
 
     def recording_chunk(**kw):
+        if run["new"]:                                                       # first chunk of a video
+            i, before = run["order"][run["done"]], run["order"][run["done"] - 1] if run["done"] else -1
+            if i != before + 1:
+                if i not in (states or {}):
+                    raise RuntimeError(f"video {i}: the random state before it is not known; run video {i - 1} first")
+                kw["generator"].set_state(torch.frombuffer(bytearray(base64.b64decode(states[i])), dtype=torch.uint8))
+            run.update(new=False, generator=kw["generator"])
         q, k = process_chunk(**kw)                                           # (1, heads, f, h·w, d), bf16
         if record:
             frames = torch.cat([kw["first_frame"], kw["chunk_video"]], dim=1)[0].float() / 255     # (f, 3, 480, 720)
@@ -119,9 +148,16 @@ def run_official(et, pkl: str, out_dir: str, n_videos: Optional[int], device: st
 
     def recording_metrics(query_points, gt_occluded, gt_tracks, pred_occluded, pred_tracks, mode):
         out = metrics(query_points, gt_occluded, gt_tracks, pred_occluded, pred_tracks, mode)
-        videos.append(dict(chunks=list(chunks), query_points=query_points, gt_occluded=gt_occluded, gt_tracks=gt_tracks,
-                           pred_occluded=pred_occluded, pred_tracks=pred_tracks, metrics=deltas(out)))
+        i = run["order"][run["done"]]
+        run.update(done=run["done"] + 1, new=True)
+        video = dict(index=i, name=run["names"][i], next_state=base64.b64encode(run["generator"].get_state().numpy().tobytes()).decode(),
+                     chunks=list(chunks), query_points=query_points, gt_occluded=gt_occluded, gt_tracks=gt_tracks,
+                     pred_occluded=pred_occluded, pred_tracks=pred_tracks, metrics=deltas(out))
         chunks.clear()
+        if on_video is None:
+            videos.append(video)
+        elif on_video(video):
+            raise _Stop
         return out
 
     args = argparse.Namespace(
@@ -130,8 +166,12 @@ def run_official(et, pkl: str, out_dir: str, n_videos: Optional[int], device: st
         do_inversion=False, add_noise=False, matching_layer=[17], matching_timestep=[49], inverse_step=49, vis_video=False,
         tracks_leave_trace=15, pipe_device=device, inv_pipe_device=device, start=0, end=0)
     try:
-        et.load_pipe, et.TAPVid, et.process_chunk, et.compute_tapvid_metrics = load_pipe, FirstVideos, recording_chunk, recording_metrics
+        et.load_pipe, et.TAPVid, et.process_chunk, et.compute_tapvid_metrics = load_pipe, SomeVideos, recording_chunk, recording_metrics
         et.main(args)
+        if run["done"] != len(run["order"]):                                 # main() skips a video without a query in frame 0
+            raise RuntimeError(f"{run['done']} of {len(run['order'])} videos were tracked: results and video names may not match")
+    except _Stop:
+        pass
     finally:
         et.load_pipe, et.TAPVid, et.process_chunk, et.compute_tapvid_metrics = saved
     gc.collect()

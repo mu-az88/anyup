@@ -395,14 +395,16 @@ def load_into(model: nn.Module, state) -> nn.Module:
 
 @torch.no_grad()
 def extract_features(model: nn.Module, video: np.ndarray, slot: Optional[Callable] = None, device: str = "cuda",
-                     keep_on: Optional[str] = None) -> torch.Tensor:
+                     keep_on: Optional[str] = None, cache: Optional[dict] = None) -> torch.Tensor:
     """
     The notebook's extract_features, plus `slot`.
 
     video   : (T, H, W, 3) uint8, already at the benchmark's size
     slot    : None = official. Else slot(features (8, C, h, w), guide (16, 3, H, W) ImageNet-normalized) → (8, C, h', w'),
               called per window, before the official resize from 8 to 16 frames.
-    keep_on : where the result waits; "cpu" for upsampled features (≈ 103 MB per frame at 120×220, C 1024).
+    keep_on : where the result waits; "cpu" for upsampled features (≈ 103 MB per frame at 120×220, C 1024;
+              the longest VIP clip, 154 frames: 14.5 GB).
+    cache   : a dict to reuse the backbone's features between methods; one dict per clip (54 MB of CPU memory per window).
     → (T, h', w', C)
     """
     video = video.astype(np.float32) / 255.0
@@ -412,14 +414,18 @@ def extract_features(model: nn.Module, video: np.ndarray, slot: Optional[Callabl
     if num_frames % WINDOW_LENGTH:   # the last window is filled up with zeros (after the normalization), as official
         video = np.pad(video, ((0, WINDOW_LENGTH - num_frames % WINDOW_LENGTH), (0, 0), (0, 0), (0, 0)))
     video = torch.tensor(video).permute(3, 0, 1, 2).float()                              # (3, T, H, W)
-    features = []
+    cache, features = {} if cache is None else cache, None
     for t in range(0, video.shape[1], WINDOW_LENGTH):
         window = video[:, t:t + WINDOW_LENGTH].to(device)                                # (3, 16, H, W)
-        feature = model(window[None])[0].view(WINDOW_LENGTH // 2, h, w, -1)              # (8, h, w, C)
+        if t not in cache:
+            cache[t] = model(window[None])[0].view(WINDOW_LENGTH // 2, h, w, -1).cpu()   # (8, h, w, C)
+        feature = cache[t].to(device)
         if slot is not None:
             feature = slot(feature.permute(0, 3, 1, 2), window.permute(1, 0, 2, 3)).permute(0, 2, 3, 1)   # (8, h', w', C)
         size = (WINDOW_LENGTH, *feature.shape[1:3])
         feature = F.interpolate(feature.permute(3, 0, 1, 2)[None], size=size, mode="trilinear")           # (1, C, 16, h', w')
         feature = feature[0].permute(1, 2, 3, 0)
-        features.append(feature.to(keep_on) if keep_on else feature)
-    return torch.concatenate(features, dim=0)[:num_frames]
+        if features is None:                                                             # filled in place: no second copy
+            features = torch.empty(num_frames, *feature.shape[1:], device=keep_on or feature.device)
+        features[t:t + WINDOW_LENGTH] = feature[:num_frames - t]
+    return features

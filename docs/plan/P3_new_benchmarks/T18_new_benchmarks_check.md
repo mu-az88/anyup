@@ -5,7 +5,7 @@
 | Task ID | T18 (T17 stays unused, D-062) |
 | Plan | P3 New Benchmarks (`plan.md`), step 1 |
 | Branch | `new-experiments` |
-| Status | in progress (first Kaggle run read; A and B run, C stopped halfway, rerun open) |
+| Status | done (2026-12-20; ScanNet check skipped → S32) |
 | Depends on | T16 (Exp 3 on Kaggle) |
 | Blocks | T19, T20, T21 (the final notebooks) |
 
@@ -158,3 +158,11 @@ A T4 has 14.56 GiB.
   - **GPU memory:** context of 2.1 GiB now also on the second GPU, after AnyUp has finished there; its peak (6.63 GiB) should not rise. GPU 0 needs slightly less than before.
   - **B:** new method `anyup3d_1frame` (one frame per call), to see how much of the drop comes from mixing two distant frames.
   - **Notebook:** `FULL_BASELINE` is now a list (`["A"]`); `N_TAPVID = 1`; `B_METHODS` picks the B rows.
+- **2026-12-20:** notebook Cell 8 packs the reports, logs and run settings (`run_info.json`) into one zip (Monzir). Not run.
+- **2026-12-20, second Kaggle run** (T4 x2, commit `b7b4bd3`; `experiments/diagnostics/new benchmarks/new_benchmarks_check.zip`): all steps ran to the end, no FAIL or ERROR; only the ScanNet clip was skipped.
+  - **A, full test sets without AnyUp, ours / paper:** DAVIS J&F 54.36 / 54.3, JHMDB PCK@0.1 45.09 / 45.1, VIP mIoU 18.90 / 18.9. **Reproduced.** 1,563 + 786 + 1,717 s.
+  - **A, JHMDB at 4× (5 clips; no AnyUp 44.87):** joint size 0.5 cells: bilinear 56.36, AnyUp 2D 52.14, AnyUp3D 50.49; 2.0 cells: 52.15, 49.38, 54.65. DAVIS and VIP as in the first run.
+  - **A8, matching at 4×, seconds per frame:** old 11.38, new 3.71 (99.9994 % equal labels), fp16 shortlist 1.17 (99.9965 %). DAVIS J&F of the bilinear clip: 0.83574 (old 0.83576). `propagate_blocks` removed afterwards; the code after the removal has not been run.
+  - **B, video 0:** AnyUp3D 21.07, one frame per call 22.27 (no AnyUp 38.43, AnyUp 2D 27.08). Mixing frames explains only about 1 of the 17 points.
+  - **C, demo video:** readout on features repeated 2×2 = official (3e-7). Depth changes against the official depth: bilinear 2.5 %, AnyUp 2D 6.4 %, AnyUp3D 15.7 %. Without ground truth this does not say better or worse.
+- **2026-12-20, closed** (Monzir: notes, three notebooks, close, come back after training). The pipelines run and equal the official code. Open points moved to `next_steps.md`, S31–S33 and T19–T21. `evaluate`, `extract_features` and `run_official` were extended for the final notebooks after the last Kaggle run, so the check notebook has not run on the final code.

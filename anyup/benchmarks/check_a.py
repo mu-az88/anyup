@@ -141,16 +141,15 @@ def main():
         m = lp.evaluate("jhmdb", samples["jhmdb"], partial(extract, slot=same))["summary"]["PCK@0.1"]
         r.update(baseline=base["jhmdb"]["summary"]["PCK@0.1"], slot=m, ok=m == base["jhmdb"]["summary"]["PCK@0.1"])
 
-    with rep.check(f"A8 matching speed at {a.factor}× (DAVIS, bilinear): new against old") as r:
+    with rep.check(f"A8 matching speed at {a.factor}× (DAVIS, bilinear): fp16 shortlist against exact") as r:
         import mediapy
         s, (H, W) = lp.first_frames(samples["davis"][0], a.slot_frames), (480, 880)
         slot = Slot("bilinear", a.factor, frames_per_call=4, guide_per_feat=2, device="cuda:0")
         feats = F.normalize(extract(mediapy.resize_video(s["video"], (H, W)), slot=slot, keep_on="cpu").float(), dim=-1)
         heat = torch.tensor(lp.mask2heatmap(s["mask"][0], *feats.shape[1:3], H, W)[0])
         kw, ref = dict(topk=7, radius=lp.RADIUS * a.factor), None
-        for label, fn in (("old", lambda: lp.propagate_blocks(feats, heat, **kw)),
-                          ("new", lambda: lp.propagate_fast(feats, heat, devices=gpus, **kw)),
-                          ("new, fp16 shortlist 32", lambda: lp.propagate_fast(feats, heat, devices=gpus, shortlist=32, **kw))):
+        for label, fn in (("exact", lambda: lp.propagate_fast(feats, heat, devices=gpus, **kw)),
+                          ("fp16 shortlist 32", lambda: lp.propagate_fast(feats, heat, devices=gpus, shortlist=32, **kw))):
             torch.cuda.synchronize()
             t0 = time.time()
             out = fn().cpu()                                                          # .cpu() waits for the GPU
@@ -160,7 +159,6 @@ def main():
             else:
                 r[label].update(max_difference=float((out - ref).abs().max()),
                                 same_label=float((out.argmax(-1) == ref.argmax(-1)).float().mean()))
-        r["ok"] = r["new"]["same_label"] > 0.9999                                     # the shortlist is measured, not judged
         del feats, ref, out
 
     for name in samples:

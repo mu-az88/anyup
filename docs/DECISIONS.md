@@ -700,3 +700,19 @@ Entry format:
 - **Decision:** Monzir: keep the 4× grid (comparable with Exp 3) and speed up the matching of benchmark A (both GPUs, only cells within the search radius, same result); add AnyUp3D with one frame per call to B to find the cause of the tracking drop. Not run yet.
 - **Where:** `anyup/benchmarks/rvm_label_prop.py` (`propagate_fast`), `check_a.py` (A8), `check_b.py`, `tests/test_benchmarks.py`, `new_benchmarks_check.ipynb`, T18 log.
 - **Affects:** D-066, D-067 (nothing there changes).
+
+## D-069 — Benchmark A reproduces the paper; old matching removed
+
+- **Date:** 2026-12-20
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** On the full test sets without AnyUp, benchmark A gives the RVM paper's numbers (DAVIS 54.36 / 54.3, JHMDB 45.09 / 45.1, VIP 18.90 / 18.9). The faster matching passed its check against the old one (99.9994 % equal labels, 3× faster), so `propagate_blocks` is removed, as planned in D-068. The fp16 shortlist stays off until Monzir decides.
+- **Where:** `anyup/benchmarks/rvm_label_prop.py`, `check_a.py`, `tests/test_benchmarks.py`; results in T18's log.
+- **Affects:** D-068 (its open check is done).
+
+## D-070 — P3 paused: three final notebooks written, back after training on these backbones
+
+- **Date:** 2026-12-20
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: write down what is missing, write the three final notebooks, close T18, and come back after AnyUp is trained on these backbones. The notebooks save each clip and continue over several Kaggle sessions; a new checkpoint only adds its own row. They have not been run.
+- **Where:** `experiments/benchA_label_propagation.ipynb`, `benchB_point_tracking.ipynb`, `benchC_scannet_depth.ipynb`; `anyup/benchmarks/` (`results.py`, `run_b.py`, `run_c.py`, `prepare_scannet.py`, extended `rvm_label_prop.py`, `videomae_official.py`, `difftrack.py`); `docs/plan/P3_new_benchmarks/` (`next_steps.md`, T18–T21, `plan.md`); S31–S33.
+- **Affects:** P2 (a training run on these backbones is now planned; which ones and how is open, see `next_steps.md`). D-068, D-069 (their open choices moved to `next_steps.md`).

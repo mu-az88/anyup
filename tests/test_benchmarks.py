@@ -29,16 +29,13 @@ def official_propagation_cpu():
 
 
 @pytest.mark.parametrize("T,n_context,radius", [(5, 20, 4), (14, 6, 4), (14, 6, 100)])
-def test_blocks_equal_official_propagation(T, n_context, radius):
+def test_fast_equals_official_propagation(T, n_context, radius):
     # n_context + 1 >= topk: the copies of frame 0 in the queue tie, and only then do they all carry the same label
     g = torch.Generator().manual_seed(0)
     h, w, C, K = 10, 14, 16, 3
     feats = F.normalize(torch.randn(1, h, w, C, generator=g) + 0.5 * torch.randn(T, h, w, C, generator=g), dim=-1)
     heat = torch.rand(h, w, K, generator=g)
     ref = official_propagation_cpu()(feats, heat, n_context=n_context, topk=7, radius=radius)
-    for q_block in (17, 1000):
-        out = lp.propagate_blocks(feats, heat, n_context=n_context, topk=7, radius=radius, q_block=q_block, device="cpu")
-        assert torch.allclose(out, ref, atol=1e-4), f"q_block {q_block}: max difference {(out - ref).abs().max()}"
     for kw in (dict(tile=3), dict(tile=100), dict(tile=3, devices=["cpu", "cpu"]), dict(tile=5, shortlist=32)):
         out = lp.propagate_fast(feats, heat, n_context=n_context, topk=7, radius=radius, **{"devices": ["cpu"], **kw})
         assert torch.allclose(out, ref, atol=1e-4), f"{kw}: max difference {(out - ref).abs().max()}"
@@ -180,3 +177,79 @@ def test_read_sens(tmp_path):
     video, depth = check_c.scannet_clip(str(path), start=3, stride=2)
     assert video.shape == (16, 224, 224, 3) and depth.shape == (16, 224, 224)
     assert np.allclose(depth[:, 0, 0], (1000 + 3 + 2 * np.arange(16)) / 1000)
+
+
+# --------------------------------------------------------------------------- final notebooks (T19–T21)
+
+def test_extract_features_cache_gives_the_same_features():
+    video = np.random.default_rng(0).integers(0, 255, (19, 64, 96, 3), dtype=np.uint8)
+    cache, model = {}, FakeMAE()
+    ref = vm.extract_features(model, video, device="cpu")
+    vm.extract_features(model, video, device="cpu", cache=cache)
+    assert sorted(cache) == [0, 16]
+    assert torch.equal(vm.extract_features(None, video, device="cpu", cache=cache), ref)      # model not needed any more
+
+
+def test_results_resume(tmp_path):
+    from anyup.benchmarks.results import Results, method_label
+    s = dict(benchmark="A", factor=4)
+    old = Results(tmp_path / "in" / "run1", s)
+    old.save("jhmdb", "none", "pour/x", {"v": 1})
+    new = Results(tmp_path / "out", s, search=str(tmp_path / "in"))
+    assert new.has("jhmdb", "none", "pour/x") and new.load("jhmdb", "none", ["pour/x", "y"]) == {"pour/x": {"v": 1}}
+    other = Results(tmp_path / "out2", dict(s, factor=2), search=str(tmp_path / "in"))
+    assert not other.has("jhmdb", "none", "pour/x")                                           # other settings never mix
+    with pytest.raises(ValueError):
+        Results(tmp_path / "out", dict(s, factor=2))
+    assert method_label("anyup3d", "/a/step9.pth") == "anyup3d@step9" and method_label("anyup2d", "/a/b.pth") == "anyup2d"
+
+
+def test_summaries_add_up_over_clips():
+    a, b = np.zeros((20, 20)), np.zeros((20, 20))
+    a[0, 0], b[0, 0], b[1, 0], b[1, 1] = 10, 5, 5, 5
+    assert lp.summarize("vip", [dict(hist=a.tolist()), dict(hist=b.tolist())])["mIoU"] == pytest.approx((15 / 20 + 5 / 10) / 2)
+    d = lp.summarize("davis", [dict(J=[1.0, 0.0], F=[1.0, 0.0]), dict(J=[1.0], F=[0.0])])     # mean over objects, not clips
+    assert d["J&F-Mean"] == pytest.approx(0.5) and d["J-Mean"] == pytest.approx(2 / 3)
+    j = lp.summarize("jhmdb", [dict(dist=[[0.05]] * 15), dict(dist=[[0.5]] + [[]] * 14)])
+    assert j["PCK@0.1"] == pytest.approx((50 + 14 * 100) / 15)
+
+
+def test_run_official_resumes_with_the_same_random_numbers(monkeypatch, tmp_path):
+    import types
+
+    class Data:
+        def __init__(self, args):
+            self.video_names = ["a", "b", "c", "d"]
+
+        def __len__(self):
+            return 4
+
+        def __getitem__(self, i):
+            return i
+
+    def process_chunk(generator, first_frame, chunk_video):
+        return torch.randn(1, 2, 3, 4, 5, generator=generator), torch.zeros(1, 2, 3, 4, 5)
+    metrics = lambda *a: {"average_pts_within_thresh": [0.5], **{f"pts_within_{t}": [0.5] for t in (1, 2, 4, 8, 16)}}
+    et = types.SimpleNamespace(load_pipe=None, TAPVid=Data, process_chunk=process_chunk, compute_tapvid_metrics=metrics)
+
+    def main(args):
+        generator, data = torch.manual_seed(42), et.TAPVid(args)
+        for k in range(len(data)):
+            for _ in range(data[k] + 1):                                                       # video i has i + 1 chunks
+                et.process_chunk(generator=generator, first_frame=torch.zeros(1, 1, 3, 2, 2), chunk_video=torch.zeros(1, 2, 3, 2, 2))
+            et.compute_tapvid_metrics(*[np.zeros((1, 1, 3, 2))] * 5, "first")
+    et.main = main
+    fake_load = lambda *a: None
+    fake_load.workarounds = []
+    monkeypatch.setattr(dt, "load_pipe", fake_load)
+    full = dt.run_official(et, "", str(tmp_path), None)["videos"]
+    states, seen = {v["index"] + 1: v["next_state"] for v in full}, []
+    dt.run_official(et, "", str(tmp_path), None, todo=[1, 3], states=states, on_video=lambda v: seen.append(v))
+    assert [v["name"] for v in seen] == ["b", "d"]
+    for v in seen:
+        assert all(torch.equal(x["q"], y["q"]) for x, y in zip(v["chunks"], full[v["index"]]["chunks"]))
+    seen.clear()
+    dt.run_official(et, "", str(tmp_path), None, on_video=lambda v: seen.append(v) or len(seen) == 2)
+    assert len(seen) == 2                                                                      # stopped on request
+    with pytest.raises(RuntimeError, match="random state"):
+        dt.run_official(et, "", str(tmp_path), None, todo=[2], states={})

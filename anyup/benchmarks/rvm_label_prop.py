@@ -278,52 +278,14 @@ def first_frames(sample: Dict, n: Optional[int]) -> Dict:
 
 
 @torch.no_grad()
-def propagate_blocks(feats, heatmap, n_context=N_CONTEXT, temperature=TEMPERATURE, topk=7, radius=RADIUS, q_block=256,
-                     device="cuda"):
-    """
-    label_propagation in blocks of query cells, for grids whose full affinity does not fit (120×220 needs ≈ 58 GiB).
-
-    feats   : (T, h, w, C) unit vectors, CPU or GPU; only the current and the context frames go to the GPU
-    heatmap : (h, w, K) labels of frame 0
-    q_block : ↓ query cells per step → q_block · (n_context + 1) · h·w floats (0.55 GiB at 256 and 120×220); same result
-              at any value. The context itself needs (n_context + 1) · h·w · C floats (2.1 GiB at 120×220, C 1024).
-    → (T, h, w, K) on `device`. As in the official code: the queue starts as n_context copies of frame 0, the copy in
-    front of the queue is not limited by the radius, and frame 0 is predicted too. The copies of frame 0 tie in the top-k;
-    needs n_context + 1 >= topk, so that all of them carry the same label and the result does not depend on their order.
-    """
-    if n_context + 1 < topk:
-        raise ValueError(f"n_context + 1 ({n_context + 1}) must be >= topk ({topk}): tied matches would be order-dependent")
-    T, h, w, C = feats.shape
-    N, K = h * w, heatmap.shape[-1]
-    lab0 = heatmap.to(device).float().reshape(N, K)
-    f0 = feats[0].to(device).float().reshape(N, C)
-    ctx_f = f0[None].repeat(n_context + 1, 1, 1)                        # (n_context+1, N, C); slot 0 = frame 0 for good
-    ctx_l = lab0[None].repeat(n_context + 1, 1, 1)                      # (n_context+1, N, K)
-    gy, gx = torch.meshgrid(torch.arange(h, device=device), torch.arange(w, device=device), indexing="ij")
-    gy, gx = gy.reshape(-1).float(), gx.reshape(-1).float()
-    preds = []
-    for t in range(T):
-        cur = feats[t].to(device).float().reshape(N, C)
-        out = torch.empty(N, K, device=device)
-        for a in range(0, N, q_block):
-            b = min(a + q_block, N)
-            aff = (cur[a:b] @ ctx_f.view(-1, C).T).div_(temperature).view(b - a, n_context + 1, N)
-            far = ((gy[a:b, None] - gy[None]) ** 2 + (gx[a:b, None] - gx[None]) ** 2).sqrt() >= radius   # (Q, N)
-            aff[:, 1:].sub_(far[:, None] * 1e10)                        # official: D = -1e10 outside the circle
-            val, idx = aff.view(b - a, -1).topk(topk, dim=-1)
-            out[a:b] = torch.einsum("qlk,ql->qk", ctx_l.view(-1, K)[idx], val.softmax(-1))
-        slot = 1 + t % n_context                                        # overwrite the oldest entry of the queue
-        ctx_f[slot], ctx_l[slot] = cur, out
-        preds.append(out.view(h, w, K))
-    return torch.stack(preds)
-
-
-@torch.no_grad()
 def propagate_fast(feats, heatmap, n_context=N_CONTEXT, temperature=TEMPERATURE, topk=7, radius=RADIUS, tile=20,
                    shortlist=None, devices=("cuda",)):
     """
-    Same result as propagate_blocks, faster: query columns are shared out over `devices`, and only columns that the search
-    radius can reach are compared (frame 0 stays unrestricted). One context frame at a time, so it needs less memory.
+    label_propagation for large grids, whose full affinity does not fit on a GPU (120×220 needs ≈ 58 GiB). Same result.
+    Query columns are shared out over `devices`, and only columns that the search radius can reach are compared, one
+    context frame at a time. As in the official code: the queue starts as n_context copies of frame 0, frame 0 itself is
+    never limited by the radius, and frame 0 is predicted too. The copies of frame 0 tie in the top-k; with
+    n_context + 1 >= topk they all carry the same label, so their order does not matter.
 
     feats     : (T, h, w, C) unit vectors, best on the CPU. Each device holds (n_context + 1) · h·w · C floats of context
                 (2.1 GiB at 120×220, C 1024).
@@ -389,71 +351,87 @@ def pose2heatmap_sigma(pose, h, w, height, width, sigma):
     return heat
 
 
-def evaluate(name: str, samples: Sequence[Dict], extract: Callable, factor: int = 1, blocks: bool = False,
-             sigma: float = JOINT_SIGMA, device: str = "cuda", devices: Optional[Sequence[str]] = None) -> Dict:
+def evaluate_clip(name: str, s: Dict, extract: Callable, factor: int = 1, blocks: bool = False, sigma: float = JOINT_SIGMA,
+                  device: str = "cuda", devices: Optional[Sequence[str]] = None, shortlist: Optional[int] = None) -> Dict:
     """
-    The official evaluation loops, returning results per clip.
+    The official evaluation of one clip → a row (JSON-able) that `summarize` can add up over the test set.
 
-    extract : uint8 video at the official size (T, H, W, 3) → features (T, h, w, C) on a grid `factor` times the backbone's
-    factor  : ↑ grid factor; the search radius grows with it, so it covers the same pixels (T18 Q3).
-    blocks  : use propagate_fast (needed for factor > 1) instead of the official function.
-    devices : GPUs for propagate_fast; None = [device].
+    s         : one sample of load_video
+    extract   : uint8 video at the official size (T, H, W, 3) → features (T, h, w, C) on a grid `factor` times the backbone's
+    factor    : ↑ grid factor; the search radius grows with it, so it covers the same pixels (T18 Q3).
+    blocks    : use propagate_fast (needed for factor > 1) instead of the official function.
+    devices   : GPUs for propagate_fast; None = [device].
+    shortlist : see propagate_fast; None = exact.
     """
     import mediapy as media
     if factor > 1 and not blocks:
         raise ValueError("factor > 1 needs blocks=True: the official propagation would not fit on the GPU")
-    spec = SPECS[name]
+    spec, T = SPECS[name], len(s["video"])
     H, W = spec["height"], spec["width"]
     h, w = H // PATCH * factor, W // PATCH * factor
-    rows, hist = [], np.zeros((20, 20))
-    gts, poses, visible = [], [], []
-    for s in samples:
-        H0, W0 = s["video"].shape[1:3]
-        feats = extract(media.resize_video(s["video"], (H, W)))
-        if tuple(feats.shape[:3]) != (len(s["video"]), h, w):
-            raise RuntimeError(f"{name}/{s['video_id']}: features {tuple(feats.shape)}, expected ({len(s['video'])}, {h}, {w}, C)")
-        if not torch.isfinite(feats).all():
-            raise RuntimeError(f"{name}/{s['video_id']}: NaN or Inf in the features")
-        feats = F.normalize(feats.float(), dim=-1)
+    H0, W0 = s["video"].shape[1:3]
+    feats = extract(media.resize_video(s["video"], (H, W)))
+    if tuple(feats.shape[:3]) != (T, h, w):
+        raise RuntimeError(f"{name}/{s['video_id']}: features {tuple(feats.shape)}, expected ({T}, {h}, {w}, C)")
+    feats = feats.float()
+    for t in range(T):                                                  # in place: a second copy of a long clip would need 15 GB more
+        if not torch.isfinite(feats[t]).all():
+            raise RuntimeError(f"{name}/{s['video_id']}: NaN or Inf in the features of frame {t}")
+        feats[t] = F.normalize(feats[t], dim=-1)
 
-        if name == "jhmdb":
-            heat = (pose2heatmap(s["pose"][0], h, w, H0, W0) if sigma == JOINT_SIGMA
-                    else pose2heatmap_sigma(s["pose"][0], h, w, H0, W0, sigma))
-        else:
-            heat, lbl_map = mask2heatmap(s["mask"][0], h, w, H, W)
-        heat = torch.tensor(heat)
-        if blocks:
-            pred = propagate_fast(feats, heat, topk=spec["topk"], radius=RADIUS * factor, devices=devices or [device])
-        else:
-            pred = label_propagation(feats.to(device), heat.to(device), n_context=N_CONTEXT, temperature=TEMPERATURE,
-                                     topk=spec["topk"], radius=RADIUS, restrict_neighborhood=True, norm_mask=False)
-        del feats
-
-        row = dict(video=s["video_id"], frames=len(s["video"]))
-        if name == "jhmdb":
-            xy, vis = process_pose(pred, h, w, H0, W0)
-            gts.append(s["pose"]), poses.append(xy), visible.append(vis)
-        else:
-            lbl = process_segmentation(pred, lbl_map, H, W, H0, W0)
-            if name == "vip":
-                clip_hist = sum(fast_hist(s["mask"][t], lbl[t], 20) for t in range(len(lbl)))
-                hist += clip_hist
-                with np.errstate(invalid="ignore"):
-                    row["mIoU"] = float(compute_iou(clip_hist)[0])
-            else:
-                n_obj = int(s["mask"].max())
-                gt, res = np.eye(n_obj + 1)[s["mask"][1:-1]], np.eye(n_obj + 1)[lbl[1:-1]]     # first and last frame not scored
-                row["J"] = [float(np.nanmean(db_eval_iou(gt[..., i], res[..., i], None))) for i in range(1, n_obj + 1)]
-                row["F"] = [float(np.nanmean(db_eval_boundary(gt[..., i], res[..., i], None))) for i in range(1, n_obj + 1)]
-        rows.append(row)
-
-    if name == "davis":                                                                          # mean over all objects
-        J, Fb = np.concatenate([r["J"] for r in rows]), np.concatenate([r["F"] for r in rows])
-        summary = {"J&F-Mean": float((J + Fb).mean() / 2), "J-Mean": float(J.mean()), "F-Mean": float(Fb.mean())}
-    elif name == "vip":
-        with np.errstate(invalid="ignore"):
-            summary = {"mIoU": float(compute_iou(hist)[0])}
+    if name == "jhmdb":
+        heat = (pose2heatmap(s["pose"][0], h, w, H0, W0) if sigma == JOINT_SIGMA
+                else pose2heatmap_sigma(s["pose"][0], h, w, H0, W0, sigma))
     else:
-        dist = compute_distances(gts, poses, compute_human_boxes(gts, visible), visible)
-        summary = {f"PCK@{th}": float(computePCK(dist, th)[0]) for th in (0.1, 0.2)}
-    return {"summary": summary, "clips": rows}
+        heat, lbl_map = mask2heatmap(s["mask"][0], h, w, H, W)
+    heat = torch.tensor(heat)
+    if blocks:
+        pred = propagate_fast(feats, heat, topk=spec["topk"], radius=RADIUS * factor, devices=devices or [device], shortlist=shortlist)
+    else:
+        pred = label_propagation(feats.to(device), heat.to(device), n_context=N_CONTEXT, temperature=TEMPERATURE,
+                                 topk=spec["topk"], radius=RADIUS, restrict_neighborhood=True, norm_mask=False)
+    del feats
+
+    row = dict(video=s["video_id"], frames=T)
+    if name == "jhmdb":
+        xy, vis = process_pose(pred, h, w, H0, W0)
+        dist = compute_distances([s["pose"]], [xy], compute_human_boxes([s["pose"]], [vis]), [vis])
+        row["dist"] = [dist[i].tolist() for i in range(15)]             # per joint: error / person size, visible joints only
+        return row
+    lbl = process_segmentation(pred, lbl_map, H, W, H0, W0)
+    if name == "vip":
+        hist = sum(fast_hist(s["mask"][t], lbl[t], 20) for t in range(T))
+        row["hist"] = hist.tolist()                                     # (20, 20) pixel counts, GT × prediction
+        with np.errstate(invalid="ignore"):
+            row["mIoU"] = float(compute_iou(hist)[0])
+    else:
+        n_obj = int(s["mask"].max())
+        gt, res = np.eye(n_obj + 1)[s["mask"][1:-1]], np.eye(n_obj + 1)[lbl[1:-1]]     # first and last frame not scored
+        row["J"] = [float(np.nanmean(db_eval_iou(gt[..., i], res[..., i], None))) for i in range(1, n_obj + 1)]
+        row["F"] = [float(np.nanmean(db_eval_boundary(gt[..., i], res[..., i], None))) for i in range(1, n_obj + 1)]
+    return row
+
+
+def summarize(name: str, rows: Sequence[Dict]) -> Dict[str, float]:
+    """Official metric over the rows of evaluate_clip: DAVIS = mean over all objects, VIP = summed counts, JHMDB = all joints."""
+    if name == "davis":
+        J, Fb = np.concatenate([r["J"] for r in rows]), np.concatenate([r["F"] for r in rows])
+        return {"J&F-Mean": float((J + Fb).mean() / 2), "J-Mean": float(J.mean()), "F-Mean": float(Fb.mean())}
+    if name == "vip":
+        with np.errstate(invalid="ignore"):
+            return {"mIoU": float(compute_iou(sum(np.array(r["hist"]) for r in rows))[0])}
+    dist = {i: np.concatenate([r["dist"][i] for r in rows]) for i in range(15)}
+    return {f"PCK@{th}": float(computePCK(dist, th)[0]) for th in (0.1, 0.2)}
+
+
+def clip_score(name: str, row: Dict) -> float:
+    """One number per clip, only for paired comparisons between methods (JHMDB: all joints of the clip together)."""
+    if name == "davis":
+        return float((np.mean(row["J"]) + np.mean(row["F"])) / 2)
+    return row["mIoU"] if name == "vip" else float(100 * (np.concatenate(row["dist"]) <= 0.1).mean())
+
+
+def evaluate(name: str, samples: Sequence[Dict], extract: Callable, **kw) -> Dict:
+    """evaluate_clip on every sample + summarize."""
+    rows = [evaluate_clip(name, s, extract, **kw) for s in samples]
+    return {"summary": summarize(name, rows), "clips": [{k: v for k, v in r.items() if k not in ("hist", "dist")} for r in rows]}
