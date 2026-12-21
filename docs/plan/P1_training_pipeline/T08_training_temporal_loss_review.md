@@ -176,6 +176,9 @@ _Round 1 open (2026-12-17). Questions 2–7 come from the TGM analysis above._
 | 17 | Plain norm or smooth norm (eps)? | **Plain `torch.linalg.vector_norm`** (Muaaz, 2026-12-21): the smooth norm does not fix the zero gradient at Δ = 0 (Risk 3 correction). |
 | 18 | Who runs the free test (`make_report` on `t15_check_01`; its checkpoints are only on Kaggle) and where? | **Monzir runs the report** (Muaaz, 2026-12-21), where the checkpoints are (Kaggle). |
 | 19 | Who starts E−1 and E1 on Kaggle? | **Monzir handles all the runs** (Muaaz, 2026-12-21): E0, E−1, E1 and the free-test report. |
+| 20 | `REPO_BRANCH` in `Train_3D_crop.ipynb` (it clones `main`, so E0 would run without the T08 code)? | **Set it to `feat/t08-temporal-loss` on the branch; set it back to `main` at merge** (Muaaz, 2026-12-21). |
+| 21 | Run names for E0 / E−1 / E1? | **Monzir picks them** (Muaaz, 2026-12-21); logged here when known. |
+| 22 | Teacher and `data_fps` for E0 / E−1 / E1, if Monzir's B1 run (V-JEPA 2.1 teacher) changes them first? | **Muaaz confirms with Monzir** (2026-12-21). All three runs use the same settings, fixed before E0 starts. _Answer pending._ |
 
 ## Design
 
@@ -234,7 +237,7 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 - `TERMS` (`:35`) += `"tgm_mag"`; `read_logs` fills `tgm_mag = 0` for runs whose `steps.csv` / monitor history lack it (`t15_check_01`, E0), so the share plot works on old logs.
 - `plot_eval` and `run_checks`: show the three numbers per model; **no new PASS / FAIL check** (the free test is to see whether they separate the models at all).
 
-**5. `training/Train_3D_crop.ipynb` cell 2:** `lambda_tgm_mag=0.0,` with the compute comment: "A' temporal-magnitude term (T08); > 0 adds ≈ 30 MB (elementwise on the K crop slices, est.), no extra forward pass; ramps with `temporal_warmup_steps`; E1's value is calibrated on E0 (see T08)". E0 / E−1 keep 0.
+**5. `training/Train_3D_crop.ipynb`:** cell 1 `REPO_BRANCH = "feat/t08-temporal-loss"` on the branch, **back to `main` at merge** (Q20, as T10 / C9). Cell 2: `lambda_tgm_mag=0.0,` with the compute comment: "A' temporal-magnitude term (T08); > 0 adds ≈ 30 MB (elementwise on the K crop slices, est.), no extra forward pass; ramps with `temporal_warmup_steps`; E1's value is calibrated on E0 (see T08)". E0 / E−1 keep 0.
 
 **6. λ calibration for E1** (Q5, Q5a, Q12: Muaaz computes, Monzir approves). From E0's final checkpoint:
 - From E0's last validation (`val/*`, weighted, 100 val clips): N = val/total − val/temporal; s = val/temporal / val/total (E0's temporal share, ≈ 0.24 expected); T_raw = val/temporal / 0.2.
@@ -258,7 +261,7 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 3. **`crop_step.py` wiring** + new cases in `tests/test_crop_step.py`. Re-run Step 1's script with `tgm_mag` λ = 0: every term and the gradient checksum must be **bitwise equal** to the reference. Then λ > 0: total = old total + tgm_mag, and gradients differ.
 4. **`crop_train.py`** (config, ramp, `STEP_COLS`, `validate`, TensorBoard) + cases in `tests/test_crop_train.py`.
 5. **`crop_report.py`** (metrics, `TERMS`, old-log fill) + cases in `tests/test_crop_report.py`.
-6. **Notebook cell 2** (one config line + comment; no other cell).
+6. **Notebook:** `REPO_BRANCH` → `feat/t08-temporal-loss` (Q20) and the cell 2 config line + comment; no other cell.
 7. **Full local pytest** (Windows CPU); the Linux-only `torchrun` / `forkserver` failures known from T10 are expected and listed, nothing else may fail.
 8. Report to Muaaz; commit only when he says "commit". Then Monzir is told the branch is ready for E0.
 9. **Free test run:** Monzir runs `make_report` on `t15_check_01` with the new metrics, on Kaggle where its checkpoints are (Q18); the numbers come back and are logged here.
@@ -287,7 +290,8 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 
 - [ ] Steps 1–7 done; new tests pass; full local pytest shows only the known Linux-only failures.
 - [ ] Bitwise λ = 0 regression check passed and logged with its numbers.
-- [ ] Branch pushed and Monzir told it is ready for E0 (after Muaaz says "commit").
+- [ ] Branch pushed and Monzir told it is ready for E0 (after Muaaz says "commit"); E0's teacher / `data_fps` confirmed (Q22).
+- [ ] At merge into `main`: `REPO_BRANCH` set back to `main` (Q20).
 - [ ] Free test run done and its numbers logged here (Step 9).
 - [ ] E0, E−1, E1 done; E1's λ approved by Monzir; keep / reject decision for A' by Q6's rule, logged here and in DECISIONS.md.
 
@@ -303,3 +307,4 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 - 2026-12-21 — Q16 `tgm_loss.py`, Q17 plain norm; Design / Steps / Tests / Done When written now, code after Monzir's B2 row (Muaaz). Checked for the design: `monitor.step_end` takes any loss key and NaN-checks it, but `monitor_history.csv` keeps only `LOSS_KEYS` (so no monitor change); `step_profiler.py` and tests pass `cs.LAMBDAS` (so `.get("tgm_mag", 0.0)`); old `cfg.json` / `steps.csv` need defaults; no T15 checkpoints are stored locally (Q18 open). Waiting for Muaaz's OK on the design.
 - 2026-12-21 — Q18 answered: Monzir runs the free-test report on Kaggle (Step 9 updated). The five review notes from chat added to Design ("Design notes for review"), at Muaaz's request. Design OK still pending.
 - 2026-12-21 — **Design approved** (Muaaz). Q19: Monzir handles all runs (E0, E−1, E1, free-test report). Status Q&A → **blocked**: the branch and code start once Monzir's B2 row is on `main` (Q8b; `origin/main` still `c61414b` at 2026-12-21). Open: the noise threshold (Q6), once E0 exists.
+- 2026-12-21 — Q20: `REPO_BRANCH` → `feat/t08-temporal-loss` on the branch, back to `main` at merge (Design 5, Step 6, Done When updated). Q21: Monzir picks the run names. Q22: Muaaz confirms E0's teacher / `data_fps` with Monzir (pending).
