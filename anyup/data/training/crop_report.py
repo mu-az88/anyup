@@ -340,8 +340,8 @@ def run_checks(logs, cfg, ev=None) -> List[Dict]:
         clip = float(np.mean([g > cfg.grad_clip for g in gn])) if gn else 0
         add("gradients rarely clipped", "PASS" if clip < .5 else "LOOK", f"{100 * clip:.0f} % of steps clipped")
         tail = st[-n:]
-        tot = sum(abs(r[k] or 0) for r in tail for k in TERMS)
-        sh = {k: 100 * sum(abs(r[k] or 0) for r in tail) / max(tot, 1e-12) for k in TERMS}
+        tot = sum(abs(r.get(k) or 0) for r in tail for k in TERMS)
+        sh = {k: 100 * sum(abs(r.get(k) or 0) for r in tail) / max(tot, 1e-12) for k in TERMS}
         weak = [k for k, v in sh.items() if v < 1 and cfg.lambdas(10 ** 9)[k] > 0]
         add("every loss term matters (≥ 1 %)", "PASS" if not weak else "LOOK",
             ", ".join(f"{k} {v:.1f} %" for k, v in sh.items()) + (f"; almost no effect: {weak}" if weak else ""))
