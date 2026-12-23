@@ -623,7 +623,7 @@ Entry format:
 ## D-059 — Muaaz's T15 code review applied; T06_training closed
 
 - **Date:** 2026-12-17
-- **Branch:** `main` (uncommitted)
+- **Branch:** `main` (committed as `9a13a37`, also on `new-experiments`)
 - **Decision:** Muaaz reviewed T15's code at `d03152e` (geometry, ordering, augmentation list, `out_proj` freeze, training loop: correct). Monzir's answers to the six findings: (1) DDP bad-batch hang and (3) stale `REPO_BRANCH` in three notebooks: **Muaaz fixes them** (his branch). (2) init ≠ baseline: already resolved by D-058; the two-file comparison is skipped (S30) and `t15_check_01` is a development / debug run only. (4) per-item re-seed with `num_workers=0`: not applicable, training always uses loader workers; no change. (5) odd val count on 2 GPUs: **fixed** (startup error; warning in `validate`). (6) `RandomSolarize(0.9)`: kept, identical to AnyUp 2D. T06_training → done. Also from Muaaz: R1 (T01_training Step 6) cancelled; he opens T08_training (temporal loss review) and T09_training (λ tuning, after T08); λ tuning comes later, its owner is not decided yet.
 - **Where:** `anyup/data/training/crop_train.py`; T15 log; T06_training; T01_training log; Muaaz's `plan.md`; P2 `plan.md` (tuning list); `docs/issues & improvements/training_pipeline_issues_v2.md` (B4, B6, C8–C11, D, E); S30.
 - **Affects:** D-057 (the open "T15 code review that closes T06_training" is done). D-058 (finding 2 confirms it; S30 added). D-036 / D-048: R1 is now cancelled, not only "no longer applies". Not run: pytest (no torch on this machine).
@@ -662,5 +662,101 @@ Entry format:
 - **Branch:** `main` (docs only, uncommitted)
 - **Decision:** Muaaz (Q8 points relayed from Monzir). (Q1) No other papers for now; T08's related-work review ends with TGM. (Q8) E0 is one shared baseline run on Kaggle 2 × T4, run by Monzir; Monzir owns the temporal λ; Monzir handles the Kaggle account; Muaaz may edit Monzir's T15 files (`crop_step.py`, `crop_train.py`, `crop_report.py`, `Train_3D_crop.ipynb`) on `feat/t08-temporal-loss`. Follow-ups (Muaaz, same day): Monzir's B2 row goes into `crop_report.py` on `main` first, then the T08 branch; E1's λ values are computed by Muaaz on E0's final checkpoint and approved by Monzir; T09_training is kept and handed to Monzir; A' is named `tgm_mag` in code and logs. Module `anyup/data/training/tgm_loss.py`, plain vector norm (no smooth eps); `lambda_tgm_mag` defaults to 0 and the term is not computed at λ = 0. Design approved by Muaaz; Monzir runs E0, E−1, E1 and the free-test report. T08 status → blocked until Monzir's B2 row is on `main`. On the T08 branch `Train_3D_crop.ipynb` clones `feat/t08-temporal-loss` (back to `main` at merge); Monzir names the runs; E0's teacher / `data_fps` to be confirmed with him. E0 runs from the T08 branch with `tgm_mag` λ = 0, so E0, E−1 and E1 share one code version (E0 waits for the T08 code + λ = 0 regression check). Correction: the TGM analysis's "smooth norm fixes the zero gradient at a frozen output" is wrong (torch check: zero gradient at Δ = 0 either way); the kept signed loss covers that case. Housekeeping: merged branch `fix/t15-review-fixes` deleted locally and on GitHub.
 - **Where:** `docs/plan/P1_training_pipeline/T08_training_temporal_loss_review.md` (Q1, Q8, log).
-- **Affects:** D-062 (Q1 "Muaaz picks papers" → closed; Q8 answered except the `crop_report` order). D-059 / D-060 (temporal λ owner, open there → Monzir; T09_training handed to him; E1's λ 0.2 → ≈ 0.1 needs his approval). D-061 (T10 branch now deleted).
+- **Affects:** D-062 (Q1 "Muaaz picks papers" → closed; Q8 answered except the `crop_report` order). D-059 / D-060 (temporal λ owner, open there → Monzir; T09_training handed to him; E1's λ 0.2 → ≈ 0.1 needs his approval). D-061 (T10 branch now deleted). D-064 (merged from `new-experiments` later, see D-075): its "λ tuning not assigned" is overridden; Monzir owns it.
 
+## D-064 — Training docs gaps fixed; V-JEPA teacher on hold; λ tuning unassigned
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: (1) the V-JEPA 2.1 teacher run (issues v2 B1, option b) stays the next step, but **waits for the new temporal loss** (from Muaaz's T08_training); it cannot be done before that. (2) λ tuning is for later and is **not assigned to anyone** (neither Muaaz's T09_training nor the P2 tuning list). Doc gaps fixed: the B1 "next step" line from commit `2368ab4` was lost when `9a13a37` was built on `4a962ba` and is restored; T15 log said solarize is C12, it is C11; D-059 Branch said uncommitted; T08_training row added to Muaaz's Task Index (T09_training gets no row while λ tuning is unassigned); issues v2 header now names `9a13a37`.
+- **Where:** `docs/issues & improvements/training_pipeline_issues_v2.md` (header, B1, B4, E); T15 log; D-059; Muaaz's `plan.md` (status paragraph, Task Index); P2 `plan.md` (tuning list); T01_training log.
+- **Affects:** D-059 (the T09_training ownership of λ tuning no longer holds; its Branch field corrected). D-057's suggested order (issues v2 E, step 2) is now on hold. _(Part (2) overridden by D-063, see D-075.)_
+
+## D-065 — T15 closed: loss curves judged, the loss function is too random
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir judged the `t15_check_01` loss curves (T15's last open Done When item): the loss function is too random; AnyUp3D is trained again after it is fixed, with the new temporal loss from Muaaz's T08_training. The crop-as-target pipeline (T15 code) stays. T15 → done.
+- **Where:** T15 (status, Done When, log); P2 `plan.md` Task Index; `docs/issues & improvements/training_pipeline_issues_v2.md` (D table).
+- **Affects:** D-056 / D-057 (T15 open items closed). D-064: the V-JEPA teacher run and the next training run both wait for T08_training. Still not run: pytest on the D-059 code change (`9a13a37`).
+
+## D-066 — Per-frame AnyUp 2D row in the training report dropped
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: the proposed per-frame AnyUp 2D reference row in `crop_report.py` (issues v2 B2, §E step 1; proposed as T17, never opened) is not needed. Removed from the suggestions; T17 stays unused.
+- **Where:** `docs/issues & improvements/training_pipeline_issues_v2.md` (B2, E).
+- **Affects:** D-057's suggested order (§E step 1). The `window_t = 0` warm-up check in B2 stays as a suggestion.
+
+## D-067 — DDP test fixed for the odd-val-split check; T15 reopened
+
+- **Date:** 2026-12-17
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Kaggle pytest on `12fa1e8`: 34 passed, `test_ddp_two_processes_cpu` failed, because the D-059 startup check refuses the test's 1-video val split over 2 processes. Monzir: give the DDP test its own 20-video fixture (val 2), test the check itself in the same test (10-video set must fail with the check's message), and reopen T15 until the fixed tests pass on Kaggle.
+- **Where:** `tests/test_crop_train.py` (`videos_even_val`, `_torchrun_2`, `test_ddp_two_processes_cpu`); T15 (status, Done When, log); P2 `plan.md`; issues v2 (C10, D table).
+- **Affects:** D-059 (finding 5's check is now tested). D-065 (T15 → in progress again; the curve verdict stands).
+- **Result (same day):** Kaggle pytest on `ab027b7` (contains the fix): 35 passed in 122 s. T15 → done.
+
+## D-068 — New benchmarks: three video backbones on three tasks (T18)
+
+- **Date:** 2026-12-18
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir picked three published benchmarks beyond Exp 3, each with a different video backbone and task. (A) VideoMAE-B, label propagation on JHMDB (PCK@0.1) and VIP (mIoU), plus DAVIS. Protocol and published numbers from the RVM paper; the official propagation code is vendored. The propagation radius is scaled with the grid. (B) CogVideoX-2B, zero-shot point tracking on TAP-Vid (DiffTrack). (C) 4DS-B-dist-e, ScanNet depth with the released readout. First deliverable: one smoke-test notebook on a Kaggle T4 that matches the official code on a small subset. The team writes the full notebooks.
+- **Where:** `docs/plan/P3_new_benchmarks/` (moved there by D-069).
+- **Affects:** P1 Phase C "backbone generality" (now has concrete benchmarks). _(The note that C needs a retrained readout was wrong, see D-069.)_
+
+## D-069 — New plan P3 for the new benchmarks; check notebook first
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: the new benchmarks get their own plan. First one check notebook in `experiments/diagnostics/` that runs all three pipelines in one go, then one final notebook per experiment (T19–T21). Without AnyUp, each setup must be the paper's: same resolution, test set and settings. After reading the official code in full: benchmark C has a published number for the released checkpoint (AbsRel x10 = 1.21), and its readout takes upsampled features without retraining.
+- **Where:** `docs/plan/P3_new_benchmarks/plan.md`, `T18_new_benchmarks_check.md`; T18 row removed from the P1 Task Index.
+- **Affects:** D-068 (placement, notebook location, the two facts about C). `CLAUDE.md` still calls P3 "scaling data and backbones"; that plan was never opened and takes the next free number.
+
+## D-070 — New benchmarks: ViT-L only, T4 for everything; check notebook written
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: benchmark A uses VideoMAE ViT-L only (the checkpoint in the official code, with published results). Every run, the final ones included, is on a T4; a gap to the paper in B can then come from the missing native bf16 or from the setup, and is reported that way. GPU memory estimates approved. The paper's exact ScanNet clips were asked for; they are not published, so C's clip choice stays open for T21.
+- **Where:** `anyup/benchmarks/`, `tests/test_benchmarks.py`, `experiments/diagnostics/new_benchmarks_check.ipynb`, T18 (Q&A, design, log), P3 `plan.md`. Nothing has been run yet.
+- **Affects:** D-068 (VideoMAE-B → ViT-L).
+
+## D-071 — First check run of the new benchmarks: two check bugs fixed
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Both failures of the first Kaggle run came from the check code, not from the pipelines. JHMDB checks now use all 5 clips (one clip alone can give NaN in the official PCK); the report initialises CUDA before it resets the memory counters (this stopped C). Not rerun yet.
+- **Where:** `anyup/benchmarks/check_a.py`, `anyup/benchmarks/report.py`; results in T18's log.
+- **Affects:** D-070 (nothing there changes).
+
+## D-072 — New benchmarks stay at 4×; faster matching; one-frame AnyUp3D test in B
+
+- **Date:** 2026-12-19
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: keep the 4× grid (comparable with Exp 3) and speed up the matching of benchmark A (both GPUs, only cells within the search radius, same result); add AnyUp3D with one frame per call to B to find the cause of the tracking drop. Not run yet.
+- **Where:** `anyup/benchmarks/rvm_label_prop.py` (`propagate_fast`), `check_a.py` (A8), `check_b.py`, `tests/test_benchmarks.py`, `new_benchmarks_check.ipynb`, T18 log.
+- **Affects:** D-070, D-071 (nothing there changes).
+
+## D-073 — Benchmark A reproduces the paper; old matching removed
+
+- **Date:** 2026-12-20
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** On the full test sets without AnyUp, benchmark A gives the RVM paper's numbers (DAVIS 54.36 / 54.3, JHMDB 45.09 / 45.1, VIP 18.90 / 18.9). The faster matching passed its check against the old one (99.9994 % equal labels, 3× faster), so `propagate_blocks` is removed, as planned in D-072. The fp16 shortlist stays off until Monzir decides.
+- **Where:** `anyup/benchmarks/rvm_label_prop.py`, `check_a.py`, `tests/test_benchmarks.py`; results in T18's log.
+- **Affects:** D-072 (its open check is done).
+
+## D-074 — P3 paused: three final notebooks written, back after training on these backbones
+
+- **Date:** 2026-12-20
+- **Branch:** `new-experiments` (uncommitted)
+- **Decision:** Monzir: write down what is missing, write the three final notebooks, close T18, and come back after AnyUp is trained on these backbones. The notebooks save each clip and continue over several Kaggle sessions; a new checkpoint only adds its own row. They have not been run.
+- **Where:** `experiments/benchA_label_propagation.ipynb`, `benchB_point_tracking.ipynb`, `benchC_scannet_depth.ipynb`; `anyup/benchmarks/` (`results.py`, `run_b.py`, `run_c.py`, `prepare_scannet.py`, extended `rvm_label_prop.py`, `videomae_official.py`, `difftrack.py`); `docs/plan/P3_new_benchmarks/` (`next_steps.md`, T18–T21, `plan.md`); S32–S34.
+- **Affects:** P2 (a training run on these backbones is now planned; which ones and how is open, see `next_steps.md`). D-072, D-073 (their open choices moved to `next_steps.md`).
+
+## D-075 — Merge `new-experiments` into `main`: IDs renumbered; Monzir owns λ tuning
+
+- **Date:** 2026-12-23
+- **Branch:** `main` (merge of `new-experiments`)
+- **Decision:** Both branches had used D-060–D-063 and S31. Monzir: keep `main`'s (pushed); `new-experiments`' D-060…D-070 → D-064…D-074 and S31…S33 → S32…S34, with every reference on that side updated. Monzir confirms he owns λ tuning (D-063 over D-064 (2)). Conflicts: issues v2 C8 / C9 from `main`, C10 from `new-experiments`; T15 log keeps both sides; Muaaz's Task Index from `main`.
+- **Where:** `docs/DECISIONS.md`, `docs/skipped_and_future_concerns.md`, P3 docs, T15, T01_training log, P2 `plan.md`, Muaaz's `plan.md`, issues v2.
+- **Affects:** D-064 (part (2) overridden). Any message or note outside the repo that quotes the old `new-experiments` IDs (D-060–D-070, S31–S33).

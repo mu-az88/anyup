@@ -1,0 +1,367 @@
+[
+ {
+  "check": "A1 davis: data loads, same arrays as the official reader",
+  "videos": [
+   "bike-packing (69, 480, 910, 3)",
+   "blackswan (50, 480, 854, 3)",
+   "bmx-trees (80, 480, 854, 3)"
+  ],
+  "test_set_size": 30,
+  "status": "PASS",
+  "seconds": 2.6,
+  "peak_GiB": [
+   2.26,
+   0.0
+  ]
+ },
+ {
+  "check": "A1 jhmdb: data loads, same arrays as the official reader",
+  "videos": [
+   "pour/How_To_Pour_Ice_Tea_pour_u_nm_np1_fr_med_2 (30, 240, 320, 3)",
+   "throw/KnifeThrowing_throw_f_nm_np1_le_med_4 (38, 240, 320, 3)",
+   "wave/Chris_Benoit_waving_goodbye_wave_u_nm_np1_fr_med_0 (40, 240, 320, 3)",
+   "shoot_gun/deserteagle_shoot_gun_u_cm_np1_ri_goo_0 (30, 240, 320, 3)",
+   "pick/Pick_Up_Your_Trash!_pick_f_cm_np1_le_med_0 (40, 240, 320, 3)"
+  ],
+  "test_set_size": 268,
+  "status": "PASS",
+  "seconds": 1.0,
+  "peak_GiB": [
+   2.26,
+   0.0
+  ]
+ },
+ {
+  "check": "A1 vip: data loads, same arrays as the official reader",
+  "videos": [
+   "videos338 (70, 1080, 1920, 3)",
+   "videos311 (39, 720, 1280, 3)"
+  ],
+  "test_set_size": 50,
+  "status": "PASS",
+  "seconds": 4.6,
+  "peak_GiB": [
+   2.26,
+   0.0
+  ]
+ },
+ {
+  "check": "A3 built-in attention = official attention (JHMDB clip)",
+  "shape": [
+   16,
+   20,
+   20,
+   1024
+  ],
+  "relative_difference": 1.3825047062709928e-06,
+  "status": "PASS",
+  "seconds": 6.5,
+  "peak_GiB": [
+   3.63,
+   0.0
+  ]
+ },
+ {
+  "check": "A2 davis: ours = official code, no AnyUp",
+  "metric": "J&F-Mean",
+  "official": 0.606426946805915,
+  "ours": 0.606426946805915,
+  "clips": [
+   {
+    "video": "bike-packing",
+    "frames": 69,
+    "J": [
+     0.44800351879090233,
+     0.7528674672807706
+    ],
+    "F": [
+     0.567617400784698,
+     0.7541602251508235
+    ]
+   },
+   {
+    "video": "blackswan",
+    "frames": 50,
+    "J": [
+     0.8695392308207118
+    ],
+    "F": [
+     0.8967845496720986
+    ]
+   },
+   {
+    "video": "bmx-trees",
+    "frames": 80,
+    "J": [
+     0.1920901489487496,
+     0.4926708743016802
+    ],
+    "F": [
+     0.4698183039813353,
+     0.6207177483273794
+    ]
+   }
+  ],
+  "note": "subset: not comparable with the paper",
+  "status": "PASS",
+  "seconds": 314.0,
+  "peak_GiB": [
+   4.0,
+   0.0
+  ]
+ },
+ {
+  "check": "A2 jhmdb: ours = official code, no AnyUp",
+  "metric": "PCK@0.1",
+  "official": 44.86814482500791,
+  "ours": 44.86814482500791,
+  "clips": [
+   {
+    "video": "pour/How_To_Pour_Ice_Tea_pour_u_nm_np1_fr_med_2",
+    "frames": 30
+   },
+   {
+    "video": "throw/KnifeThrowing_throw_f_nm_np1_le_med_4",
+    "frames": 38
+   },
+   {
+    "video": "wave/Chris_Benoit_waving_goodbye_wave_u_nm_np1_fr_med_0",
+    "frames": 40
+   },
+   {
+    "video": "shoot_gun/deserteagle_shoot_gun_u_cm_np1_ri_goo_0",
+    "frames": 30
+   },
+   {
+    "video": "pick/Pick_Up_Your_Trash!_pick_f_cm_np1_le_med_0",
+    "frames": 40
+   }
+  ],
+  "note": "subset: not comparable with the paper",
+  "status": "PASS",
+  "seconds": 30.4,
+  "peak_GiB": [
+   2.61,
+   0.0
+  ]
+ },
+ {
+  "check": "A2 vip: ours = official code, no AnyUp",
+  "metric": "mIoU",
+  "official": 0.07115066793888791,
+  "ours": 0.07115066793888791,
+  "clips": [
+   {
+    "video": "videos338",
+    "frames": 70,
+    "mIoU": 0.06860831434498768
+   },
+   {
+    "video": "videos311",
+    "frames": 39,
+    "mIoU": 0.08962265380583112
+   }
+  ],
+  "note": "subset: not comparable with the paper",
+  "status": "PASS",
+  "seconds": 165.1,
+  "peak_GiB": [
+   3.68,
+   0.0
+  ]
+ },
+ {
+  "check": "A4 davis: matching in blocks = official matching",
+  "official": 0.6306621530017986,
+  "blocks": 0.6306621530017986,
+  "status": "PASS",
+  "seconds": 115.8,
+  "peak_GiB": [
+   2.8,
+   0.0
+  ]
+ },
+ {
+  "check": "A4 jhmdb: matching in blocks = official matching",
+  "official": NaN,
+  "blocks": NaN,
+  "status": "FAIL",
+  "seconds": 4.7,
+  "peak_GiB": [
+   1.73,
+   0.0
+  ]
+ },
+ {
+  "check": "A4 vip: matching in blocks = official matching",
+  "official": 0.06860831434498768,
+  "blocks": 0.06860831434498768,
+  "status": "PASS",
+  "seconds": 105.1,
+  "peak_GiB": [
+   2.73,
+   0.0
+  ]
+ },
+ {
+  "check": "A5 slot at 1\u00d7 changes nothing",
+  "baseline": 44.86814482500791,
+  "slot": 44.86814482500791,
+  "status": "PASS",
+  "seconds": 15.2,
+  "peak_GiB": [
+   1.76,
+   0.0
+  ]
+ },
+ {
+  "check": "A6 davis: no AnyUp, same short clip",
+  "J&F-Mean": 0.8105967248841752,
+  "status": "INFO",
+  "seconds": 11.0,
+  "peak_GiB": [
+   2.4,
+   0.0
+  ]
+ },
+ {
+  "check": "A6 davis: bilinear 4\u00d7",
+  "J&F-Mean": 0.8357556571411221,
+  "status": "PASS",
+  "seconds": 161.5,
+  "peak_GiB": [
+   4.93,
+   1.14
+  ]
+ },
+ {
+  "check": "A6 davis: anyup2d 4\u00d7",
+  "J&F-Mean": 0.8454029930318996,
+  "status": "PASS",
+  "seconds": 165.7,
+  "peak_GiB": [
+   4.93,
+   2.82
+  ]
+ },
+ {
+  "check": "A6 davis: anyup3d 4\u00d7",
+  "J&F-Mean": 0.8590103931557609,
+  "status": "PASS",
+  "seconds": 166.2,
+  "peak_GiB": [
+   4.93,
+   6.63
+  ]
+ },
+ {
+  "check": "A6 jhmdb: no AnyUp, same short clip",
+  "PCK@0.1": NaN,
+  "status": "INFO",
+  "seconds": 2.3,
+  "peak_GiB": [
+   1.73,
+   0.03
+  ]
+ },
+ {
+  "check": "A6 jhmdb: bilinear 4\u00d7, joint size 0.5 cells",
+  "PCK@0.1": NaN,
+  "status": "FAIL",
+  "seconds": 26.3,
+  "peak_GiB": [
+   2.38,
+   0.58
+  ]
+ },
+ {
+  "check": "A6 jhmdb: bilinear 4\u00d7, joint size 2.0 cells",
+  "PCK@0.1": NaN,
+  "status": "FAIL",
+  "seconds": 26.7,
+  "peak_GiB": [
+   2.38,
+   0.58
+  ]
+ },
+ {
+  "check": "A6 jhmdb: anyup2d 4\u00d7, joint size 0.5 cells",
+  "PCK@0.1": NaN,
+  "status": "FAIL",
+  "seconds": 27.5,
+  "peak_GiB": [
+   2.38,
+   0.81
+  ]
+ },
+ {
+  "check": "A6 jhmdb: anyup2d 4\u00d7, joint size 2.0 cells",
+  "PCK@0.1": NaN,
+  "status": "FAIL",
+  "seconds": 27.6,
+  "peak_GiB": [
+   2.38,
+   0.81
+  ]
+ },
+ {
+  "check": "A6 jhmdb: anyup3d 4\u00d7, joint size 0.5 cells",
+  "PCK@0.1": NaN,
+  "status": "FAIL",
+  "seconds": 27.9,
+  "peak_GiB": [
+   2.38,
+   3.25
+  ]
+ },
+ {
+  "check": "A6 jhmdb: anyup3d 4\u00d7, joint size 2.0 cells",
+  "PCK@0.1": NaN,
+  "status": "FAIL",
+  "seconds": 27.7,
+  "peak_GiB": [
+   2.38,
+   3.25
+  ]
+ },
+ {
+  "check": "A6 vip: no AnyUp, same short clip",
+  "mIoU": 0.11781063661720134,
+  "status": "INFO",
+  "seconds": 10.2,
+  "peak_GiB": [
+   2.3,
+   0.03
+  ]
+ },
+ {
+  "check": "A6 vip: bilinear 4\u00d7",
+  "mIoU": 0.13326793389959166,
+  "status": "PASS",
+  "seconds": 141.6,
+  "peak_GiB": [
+   4.74,
+   1.09
+  ]
+ },
+ {
+  "check": "A6 vip: anyup2d 4\u00d7",
+  "mIoU": 0.1362788945115191,
+  "status": "PASS",
+  "seconds": 144.3,
+  "peak_GiB": [
+   4.74,
+   2.63
+  ]
+ },
+ {
+  "check": "A6 vip: anyup3d 4\u00d7",
+  "mIoU": 0.16716881859814567,
+  "status": "PASS",
+  "seconds": 144.9,
+  "peak_GiB": [
+   4.74,
+   6.19
+  ]
+ }
+]

@@ -1,0 +1,157 @@
+[
+ {
+  "check": "B1 official tracker runs, no AnyUp",
+  "workarounds": [
+   "attention computed in fp32"
+  ],
+  "videos": [
+   {
+    "delta_avg": 38.15461346633416,
+    "delta_1px": 1.99501246882793,
+    "delta_2px": 10.847880299251871,
+    "delta_4px": 35.910224438902745,
+    "delta_8px": 65.08728179551122,
+    "delta_16px": 76.93266832917706
+   },
+   {
+    "delta_avg": 52.08163265306123,
+    "delta_1px": 10.204081632653061,
+    "delta_2px": 30.20408163265306,
+    "delta_4px": 60.0,
+    "delta_8px": 78.36734693877551,
+    "delta_16px": 81.63265306122449
+   },
+   {
+    "delta_avg": 43.706823925863524,
+    "delta_1px": 4.128053917438922,
+    "delta_2px": 14.153327716933445,
+    "delta_4px": 40.35383319292334,
+    "delta_8px": 72.78854254422914,
+    "delta_16px": 87.11036225779274
+   }
+  ],
+  "mean": {
+   "delta_avg": 44.65,
+   "delta_1px": 5.44,
+   "delta_2px": 18.4,
+   "delta_4px": 45.42,
+   "delta_8px": 72.08,
+   "delta_16px": 81.89
+  },
+  "descriptors": [
+   30,
+   13,
+   1350,
+   64
+  ],
+  "note": "subset: not comparable with the paper",
+  "status": "PASS",
+  "seconds": 5149.8,
+  "peak_GiB": [
+   6.64,
+   0.0
+  ]
+ },
+ {
+  "check": "B2 our matching = official matching",
+  "identical_points": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "official": 44.65,
+  "ours": 44.65,
+  "status": "PASS",
+  "seconds": 7.4,
+  "peak_GiB": [
+   0.78,
+   0.0
+  ]
+ },
+ {
+  "check": "B3 baseline with fp32 matching (fair reference for B5)",
+  "mean": {
+   "delta_avg": 44.69,
+   "delta_1px": 5.5,
+   "delta_2px": 18.45,
+   "delta_4px": 45.6,
+   "delta_8px": 72.07,
+   "delta_16px": 81.81
+  },
+  "first_videos": {
+   "delta_avg": 38.43,
+   "delta_1px": 2.0,
+   "delta_2px": 11.22,
+   "delta_4px": 37.03,
+   "delta_8px": 65.21,
+   "delta_16px": 76.68
+  },
+  "status": "INFO",
+  "seconds": 7.0,
+  "peak_GiB": [
+   0.13,
+   0.0
+  ]
+ },
+ {
+  "check": "B4 slot at 1\u00d7 changes nothing",
+  "max_difference_px": 0.0,
+  "status": "PASS",
+  "seconds": 6.0,
+  "peak_GiB": [
+   0.57,
+   0.0
+  ]
+ },
+ {
+  "check": "B5 bilinear 4\u00d7, first 1 video(s)",
+  "mean": {
+   "delta_avg": 37.73,
+   "delta_1px": 3.24,
+   "delta_2px": 9.85,
+   "delta_4px": 34.04,
+   "delta_8px": 64.71,
+   "delta_16px": 76.81
+  },
+  "status": "PASS",
+  "seconds": 308.1,
+  "peak_GiB": [
+   2.21,
+   0.87
+  ]
+ },
+ {
+  "check": "B5 anyup2d 4\u00d7, first 1 video(s)",
+  "mean": {
+   "delta_avg": 27.08,
+   "delta_1px": 1.0,
+   "delta_2px": 3.49,
+   "delta_4px": 14.84,
+   "delta_8px": 45.64,
+   "delta_16px": 70.45
+  },
+  "status": "PASS",
+  "seconds": 365.1,
+  "peak_GiB": [
+   2.21,
+   2.71
+  ]
+ },
+ {
+  "check": "B5 anyup3d 4\u00d7, first 1 video(s)",
+  "mean": {
+   "delta_avg": 21.07,
+   "delta_1px": 1.0,
+   "delta_2px": 3.87,
+   "delta_4px": 10.35,
+   "delta_8px": 29.55,
+   "delta_16px": 60.6
+  },
+  "status": "PASS",
+  "seconds": 441.0,
+  "peak_GiB": [
+   2.21,
+   5.11
+  ]
+ }
+]
