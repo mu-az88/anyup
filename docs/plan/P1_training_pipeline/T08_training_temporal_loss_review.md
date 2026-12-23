@@ -5,7 +5,7 @@
 | Task ID | T08_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | `feat/t08-temporal-loss` (planned; created by Muaaz after Monzir answers, Q8/Q9) |
-| Status | blocked (design approved 2026-12-21; code starts when Monzir's B2 row is on `main`) |
+| Status | closed → moved to Monzir's T22 / T23 (2026-12-23, D-076) |
 | Depends on | T01_training (the current loss, D-032); T15 (Monzir, P2_optimization: the crop-as-target training that uses it, D-048) |
 | Blocks | T09_training (λ tuning comes last, after the loss is settled) |
 
@@ -308,3 +308,4 @@ def tgm_signed(pred, gt):                  # C — report metric only (signed L1
 - 2026-12-21 — Q18 answered: Monzir runs the free-test report on Kaggle (Step 9 updated). The five review notes from chat added to Design ("Design notes for review"), at Muaaz's request. Design OK still pending.
 - 2026-12-21 — **Design approved** (Muaaz). Q19: Monzir handles all runs (E0, E−1, E1, free-test report). Status Q&A → **blocked**: the branch and code start once Monzir's B2 row is on `main` (Q8b; `origin/main` still `c61414b` at 2026-12-21). Open: the noise threshold (Q6), once E0 exists.
 - 2026-12-21 — Q20: `REPO_BRANCH` → `feat/t08-temporal-loss` on the branch, back to `main` at merge (Design 5, Step 6, Done When updated). Q21: Monzir picks the run names. Q22: Muaaz confirms E0's teacher / `data_fps` with Monzir (pending).
+- 2026-12-23 — **Closed, moved (Monzir, D-076).** Monzir does the remaining work alone until training starts. The approved A′ design (no code was written) is implemented in T22 (`docs/plan/P2_optimization/T22_vjepa_teacher_and_tgm.md`); E0 / E−1 / E1 become T23 runs `r1_base` / `r2_lt0` / `r2_tgm`, now with the V-JEPA 2.1 teacher. The blocker (Monzir's B2 row) had been dropped on 2026-12-17 (D-066).

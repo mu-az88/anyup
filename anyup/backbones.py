@@ -382,6 +382,36 @@ def _fetch_vjepa_weights(url: str, path: str) -> None:
     part.rename(p)
 
 
+def build_vjepa21_encoder(arch: str, code_dir: str, weights_path: str, weights_url: Optional[str] = None) -> nn.Module:
+    """The V-JEPA 2.1 encoder, built as the official loader does, with strict weights (T16; shared with the
+    training teacher, T22, so the two cannot drift apart).
+    weights_path: the official file (its "ema_encoder" entry) or an encoder-only state dict written by
+    anyup/scripts/extract_vjepa_encoder.py. Missing file + weights_url → official download (5.2 GB for ViT-L)."""
+    import sys
+    import warnings
+    from pathlib import Path
+    _fetch_vjepa_code(code_dir)
+    if code_dir not in sys.path:
+        sys.path.append(code_dir)                       # the official code imports its top-level packages `app` and `src`
+    warnings.filterwarnings("ignore", message=".*sdp_kernel.*", category=FutureWarning)      # one per layer and call
+    warnings.filterwarnings("ignore", message=".*timm.models.layers.*", category=FutureWarning)
+    from app.vjepa_2_1.models import vision_transformer as vit
+    # arguments of src/hub/backbones.py `_make_vjepa2_1_model` (encoder part)
+    model = getattr(vit, arch)(
+        patch_size=16, img_size=(384, 384), num_frames=64, tubelet_size=2,
+        use_sdpa=True, use_SiLU=False, wide_SiLU=True, uniform_power=False, use_rope=True,
+        img_temporal_dim_size=1, interpolate_rope=True)
+    if not Path(weights_path).exists():
+        if weights_url is None:
+            raise FileNotFoundError(f"build_vjepa21_encoder: {weights_path} not found and no download URL given")
+        _fetch_vjepa_weights(weights_url, weights_path)
+    ckpt = torch.load(weights_path, map_location="cpu", weights_only=True, mmap=True)         # mmap: unused parts stay on disk
+    sd = ckpt["ema_encoder"] if "ema_encoder" in ckpt else ckpt                               # official file / extracted encoder
+    sd = {k.replace("module.", "").replace("backbone.", ""): v for k, v in sd.items()}
+    model.load_state_dict(sd, strict=True, assign=True)                                       # raises on any key / shape mismatch
+    return model
+
+
 @register("vjepa21")
 class VJEPA21Adapter(BackboneAdapter):
     """
@@ -428,24 +458,7 @@ class VJEPA21Adapter(BackboneAdapter):
         self.temporal_stride = 2 if mode == "clip" else 1
 
     def _build(self, arch: str, code_dir: str, weights_path: str) -> nn.Module:
-        import sys
-        import warnings
-        _fetch_vjepa_code(code_dir)
-        if code_dir not in sys.path:
-            sys.path.append(code_dir)                       # the official code imports its top-level packages `app` and `src`
-        warnings.filterwarnings("ignore", message=".*sdp_kernel.*", category=FutureWarning)      # one per layer and call
-        warnings.filterwarnings("ignore", message=".*timm.models.layers.*", category=FutureWarning)
-        from app.vjepa_2_1.models import vision_transformer as vit
-        # arguments of src/hub/backbones.py `_make_vjepa2_1_model` (encoder part)
-        model = getattr(vit, arch)(
-            patch_size=self.patch_size, img_size=(384, 384), num_frames=64, tubelet_size=2,
-            use_sdpa=True, use_SiLU=False, wide_SiLU=True, uniform_power=False, use_rope=True,
-            img_temporal_dim_size=1, interpolate_rope=True)
-        _fetch_vjepa_weights(self.weights_url, weights_path)
-        ckpt = torch.load(weights_path, map_location="cpu", weights_only=True, mmap=True)         # mmap: unused parts stay on disk
-        sd = {k.replace("module.", "").replace("backbone.", ""): v for k, v in ckpt["ema_encoder"].items()}
-        model.load_state_dict(sd, strict=True, assign=True)                                       # raises on any key / shape mismatch
-        return model
+        return build_vjepa21_encoder(arch, code_dir, weights_path, self.weights_url)
 
     def _extract(self, x):
         T = x.shape[0]

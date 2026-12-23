@@ -81,6 +81,14 @@ def test_lambdas_warmup():
         CropTrainConfig(batch=3, windows_per_clip=2).check()
 
 
+def test_t22_defaults_and_tgm_ramp():
+    c = CropTrainConfig(temporal_warmup_steps=1000, lambda_tgm_mag=0.4)
+    assert CropTrainConfig().teacher_model == "vjepa21-large" and CropTrainConfig().lambda_tgm_mag == 0
+    assert c.lambdas(0)["tgm_mag"] == 0 and c.lambdas(500)["tgm_mag"] == pytest.approx(0.2)
+    assert c.lambdas(5000)["tgm_mag"] == pytest.approx(0.4)
+    assert CropTrainConfig().lambdas(5000)["tgm_mag"] == 0
+
+
 def test_config_json_refuses_unknown_keys(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"batch": 2, "bacth": 4}))

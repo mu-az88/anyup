@@ -41,7 +41,7 @@ All numbers below were read from the task files, `results/T15/kaggle_20261213/` 
 - Training teacher: VideoMAE-base at 224 (14² tokens). Benchmark backbone: V-JEPA 2.1 ViT-L at 480p (30×54 tokens). So the benchmark is zero-shot for AnyUp3D, while AnyUp 2D was trained on 5 backbones.
 - T12 already found backbone generalization to be AnyUp3D's main weakness (DINOv2: AnyUp3D − AnyUp 2D −0.220 J&F).
 - _Suggestions (to decide):_ (a) multi-backbone training, as AnyUp 2D (a P2 follow-up, D-045); (b) train with V-JEPA 2.1 as the teacher, the cheapest way to test whether the gap is the backbone; (c) both, (b) first.
-- **Next step (Monzir, 2026-12-17): train with V-JEPA 2.1 as the teacher** (option b), as its own task. Restored here (D-064): first written in commit `2368ab4`, lost when `9a13a37` was built on `4a962ba`. **On hold (Monzir, 2026-12-17, D-064):** it waits for the new temporal loss (from Muaaz's T08_training); it cannot be done before that.
+- **Next step (Monzir, 2026-12-17): train with V-JEPA 2.1 as the teacher** (option b), as its own task. Restored here (D-064): first written in commit `2368ab4`, lost when `9a13a37` was built on `4a962ba`. **On hold (Monzir, 2026-12-17, D-064):** it waits for the new temporal loss (from Muaaz's T08_training); it cannot be done before that. **Update (Monzir, 2026-12-23, D-076):** V-JEPA 2.1 becomes the training teacher now (T22); tuning runs on it (T23); A′ moved into T22.
 
 ### B2. The starting point is not AnyUp 2D per frame
 

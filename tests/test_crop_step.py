@@ -141,3 +141,102 @@ def test_only_out_proj_gets_no_gradient(teacher, sc, sc_out):
     assert no_grad == ["anyup.cross_decode.m.cross_attn.attention.out_proj.bias",
                        "anyup.cross_decode.m.cross_attn.attention.out_proj.weight"]
     assert sorted(cs.freeze_unused(st)) == no_grad
+
+
+# ── T22: V-JEPA teacher + A' (tgm_mag) ────────────────────────────────────────────────────────────────
+class _FakeVJEPA(torch.nn.Module):
+    """Same interface as the official V-JEPA 2.1 encoder: (B, 3, T, H, W) → (B, T/2·H/16·W/16, dim), tokens in
+    (t, h, w) order. Each token = a fixed linear map of the mean RGB of its 2×16×16 block."""
+
+    def __init__(self, dim=16):
+        super().__init__()
+        torch.manual_seed(0)
+        self.proj = torch.nn.Linear(3, dim)
+
+    def forward(self, x):
+        y = torch.nn.functional.avg_pool3d(x, (2, 16, 16)).flatten(2).transpose(1, 2)    # (B, N, 3)
+        return self.proj(y)
+
+
+def _vjepa_teacher(dim=16):
+    return cs.VJEPATeacher(_FakeVJEPA(dim), "cpu", dim)
+
+
+def test_vjepa_teacher_shapes_and_layout():
+    t = _vjepa_teacher().set_grid(2)
+    a = torch.rand(2, 16, 3, 32, 32)
+    out = t(a)
+    assert out.shape == (2, 16, 8, 2, 2)                                   # (B, C, 8, g, g)
+    b = a.clone()
+    b[1, 6:8, :, 16:32, 0:16] = 0                                          # clip 1, tubelet 3, row 1, column 0
+    d = (t(b) - out).abs().sum(1)                                          # (B, 8, g, g)
+    assert d[1, 3, 1, 0] > 0 and int((d > 0).sum()) == 1
+    assert t(torch.rand(1, 16, 3, 48, 48)).shape == (1, 16, 8, 2, 2)       # resized to grid · 16 px first
+    assert t.set_grid(3)(torch.rand(1, 16, 3, 48, 48)).shape == (1, 16, 8, 3, 3)
+    with pytest.raises(ValueError, match="16 frames"):
+        t(torch.rand(1, 8, 3, 48, 48))
+
+
+def test_teacher_from_name(monkeypatch):
+    import anyup.backbones as bb
+    seen = {}
+
+    def fake_build(arch, code_dir, weights_path, url=None):
+        seen.update(arch=arch, weights=weights_path)
+        return _FakeVJEPA(1024)
+    monkeypatch.setattr(bb, "build_vjepa21_encoder", fake_build)
+    t = cs.teacher_from_name("vjepa21-large", "cpu", "/kaggle/input/x/vjepa21_vitl_encoder.pth")
+    assert isinstance(t, cs.VJEPATeacher) and t.dim == 1024
+    assert seen == dict(arch="vit_large", weights="/kaggle/input/x/vjepa21_vitl_encoder.pth")
+    with pytest.raises(ValueError, match="only used by V-JEPA"):
+        cs.teacher_from_name("MCG-NJU/videomae-base", "cpu", "some.pth")
+    with pytest.raises(ValueError, match="must be one of"):
+        cs.VJEPATeacher.from_pretrained("vjepa21-huge", "cpu")
+
+
+def test_crop_losses_with_vjepa_teacher():
+    """The whole step runs with the V-JEPA teacher interface (feature dim 16 ≠ VideoMAE's), gradients flow."""
+    t = _vjepa_teacher().set_grid(2)
+    st = _student()
+    out = cs.crop_losses(t, st, torch.rand(1, 16, 3, 64, 64), torch.zeros(2, 1, 2, dtype=torch.long), T=4, r=2,
+                         guide_px=16, sc="guide", sc_out=8, lambdas=cs.LAMBDAS, guide_aug_fn=lambda g: g * 0.9)
+    assert all(torch.isfinite(v) for v in out.values()) and out["temporal"] > 0
+    out["total"].backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in st.parameters())
+
+
+def _step_and_grads(teacher, lambdas):
+    st = _student(seed=3)
+    gen = torch.Generator().manual_seed(7)
+    view = torch.rand(1, 16, 3, 64, 64, generator=gen)
+    offs = cs.sample_offsets(2, 1, 2, 2, gen)
+    torch.manual_seed(11)
+    out = cs.crop_losses(teacher, st, view, offs, T=4, r=2, guide_px=16, sc="guide", sc_out=8, lambdas=lambdas,
+                         guide_aug_fn=lambda g: g * 0.9 + 0.05)
+    out["total"].backward()
+    return out, {n: p.grad.clone() for n, p in st.named_parameters() if p.grad is not None}
+
+
+def test_tgm_mag_zero_is_the_old_path(teacher):
+    """λ_tgm_mag = 0 (or missing, as every pre-T22 caller): every term and every gradient bitwise equal."""
+    teacher.set_grid(2)
+    old, g_old = _step_and_grads(teacher, dict(cs.LAMBDAS))                # no "tgm_mag" key: the pre-T22 call
+    new, g_new = _step_and_grads(teacher, dict(cs.LAMBDAS, tgm_mag=0.0))
+    for k in ("rec", "inp", "sc", "temporal", "total"):
+        assert torch.equal(old[k], new[k]), k
+    assert new["tgm_mag"].item() == 0 and g_old.keys() == g_new.keys()
+    assert all(torch.equal(g_old[n], g_new[n]) for n in g_old)
+
+
+def test_tgm_mag_on_adds_its_term(teacher):
+    teacher.set_grid(2)
+    off, g_off = _step_and_grads(teacher, dict(cs.LAMBDAS))
+    on, g_on = _step_and_grads(teacher, dict(cs.LAMBDAS, tgm_mag=0.5))
+    assert on["tgm_mag"] > 0
+    for k in ("rec", "inp", "sc", "temporal"):
+        assert torch.equal(off[k], on[k]), k
+    assert torch.allclose(on["total"], off["total"] + on["tgm_mag"], rtol=1e-6)
+    assert any(not torch.equal(g_off[n], g_on[n]) for n in g_off)
+    one = _losses(teacher, torch.rand(1, 16, 3, 64, 64), torch.zeros(1, 1, 2, dtype=torch.long), T=2,
+                  lambdas=dict(cs.LAMBDAS, tgm_mag=0.5))
+    assert one["tgm_mag"].item() == 0                                       # 1 tubelet: no pair

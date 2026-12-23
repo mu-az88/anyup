@@ -5,7 +5,7 @@
 | Task ID | T09_training |
 | Plan | P1_training Training pipeline (`plan.md`) |
 | Branch | — (not created) |
-| Status | todo |
+| Status | closed → moved to Monzir's T22 / T23 (2026-12-23, D-076) |
 | Owner | Monzir (handed over 2026-12-21, D-063) |
 | Depends on | T08_training (the temporal loss may change, so λ is tuned last); T15 (Monzir: the crop-as-target training it runs on) |
 | Blocks | — |
@@ -58,3 +58,4 @@ _After Q&A._
 
 - 2026-12-17 — Task created (status todo), at Muaaz's request: "we will see about lambda later, add it as a task, cancel the old lambda run … lambda tuning comes last". It takes over T01_training Step 6 (R1), which is cancelled. D-060.
 - 2026-12-21 — Q1 answered: Monzir owns the temporal λ; T09 is kept and handed to him (Muaaz). D-063.
+- 2026-12-23 — **Closed, moved (Monzir, D-076).** Monzir does the remaining work alone until training starts. λ tuning is round R2 of T23 (`docs/plan/P2_optimization/T23_hyperparameter_tuning.md`), with the V-JEPA 2.1 teacher; criterion and method answered there (Q2–Q4 of this file).

@@ -29,10 +29,11 @@ import torch.nn.functional as F
 from anyup.data.training import crop_step as cs
 from anyup.data.training import crop_train as ct
 from anyup.data.training.temporal_dynamics_loss import temporal_dynamics_loss
+from anyup.data.training.tgm_loss import tgm_abs, tgm_mag_loss, tgm_signed
 from anyup.model import AnyUp
 
 REPO = Path(__file__).resolve().parents[3]
-TERMS = ("rec", "inp", "sc", "temporal")
+TERMS = ("rec", "inp", "sc", "temporal", "tgm_mag")
 MODULES = ("image_encoder", "query_encoder", "key_encoder", "key_features_encoder", "aggregation", "cross_decode")
 
 
@@ -58,6 +59,9 @@ def read_logs(run_dir) -> Dict:
         steps = [dict(step=r["step"], total=r["loss_total"], rec=r["loss_rec"], inp=r["loss_inp"], sc=r["loss_aug"],
                       temporal=r["loss_temporal"], lambda_temporal=None, grad_norm=r["grad_norm"], lr=r["lr"],
                       s_step=r["s_per_step"], data_wait=None) for r in mon]
+    for r in steps:                                     # runs before T22 have no A' column: it was 0 (off)
+        if r.get("tgm_mag") is None:
+            r["tgm_mag"] = 0.0
     return dict(steps=sorted(steps, key=lambda r: r["step"]), val=val, monitor=mon)
 
 
@@ -177,6 +181,9 @@ def _metrics(pred, clip, cfg, device) -> Dict[str, float]:
         m["tmp"] = float(temporal_dynamics_loss(ps, gts))
         d = lambda v: (F.normalize(v, dim=1)[:, :, 1:] - F.normalize(v, dim=1)[:, :, :-1]).norm(dim=1).mean()
         m["motion"] = float(d(ps) / d(gts).clamp_min(1e-8))
+        m["tgm_mag"] = float(tgm_mag_loss(ps, gts))             # A' (T22): raw, unweighted
+        m["tgm_abs"] = float(tgm_abs(ps, gts))                  # A, report only
+        m["tgm_signed"] = float(tgm_signed(ps, gts))            # C, report only
     return m
 
 
@@ -417,7 +424,7 @@ def make_report(run_dir, out_dir=None, data_root=None, device=None, teacher=None
     if test_models and cks:
         device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         amp = torch.bfloat16 if cfg.amp == "bf16" else torch.float32
-        teacher = (teacher or cs.Teacher.from_pretrained(cfg.teacher_model, device)).to(device).set_grid(cfg.grid)
+        teacher = (teacher or cs.teacher_from_name(cfg.teacher_model, device, cfg.teacher_weights)).to(device).set_grid(cfg.grid)
         split = ct._split_names(cfg, None)
         clips = {"val": collect_clips(cfg, teacher, split["val"], n_val, device, amp),
                  "train": collect_clips(cfg, teacher, split["train"], n_train, device, amp) if n_train else []}
@@ -456,8 +463,8 @@ def make_report(run_dir, out_dir=None, data_root=None, device=None, teacher=None
     md = [f"# Training report: {cfg.run_name}", "", f"**{verdict}**", "", "| | check | result |", "|---|---|---|"]
     md += [f"| {c['status']} | {c['check']} | {c['text']} |" for c in checks]
     if ev:
-        ks = ("rec", "cos", "tmp", "motion")
-        md += ["", "Means over the val clips:", "", "| model | " + " | ".join(ks) + " |", "|---" * 5 + "|"]
+        ks = ("rec", "cos", "tmp", "motion", "tgm_mag", "tgm_abs", "tgm_signed")
+        md += ["", "Means over the val clips:", "", "| model | " + " | ".join(ks) + " |", "|---" * (len(ks) + 1) + "|"]
         md += [f"| {m} | " + " | ".join("–" if _mean(r, k) is None else f"{_mean(r, k):.4f}" for k in ks) + " |"
                for m, r in ev["val"].items()]
     md += ["", "Limits are rules of thumb. FAIL = stop and find out why; LOOK = check the graph before deciding."]

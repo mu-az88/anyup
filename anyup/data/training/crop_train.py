@@ -38,7 +38,10 @@ class CropTrainConfig:
     split_seed: int = 0                            # seeded 80/10/10 Inter4K split; changing it changes train/val
     model_ckpt_2d: Optional[str] = "weights/anyup_paper.pth"   # AnyUp 2D init (Q8); None = random init
     resume: Optional[str] = None                   # checkpoint .pth to continue from
-    teacher_model: str = "MCG-NJU/videomae-base"
+    teacher_model: str = "vjepa21-large"          # T22 (D-076): V-JEPA 2.1 ViT-L (1024 ch, ≈ 1.2 GB fp32 weights on each GPU);
+                                                   #   "vjepa21-base" (768 ch) or "MCG-NJU/videomae-base" (T15). Feature dim sets
+                                                   #   the student's value-path memory (∝ C) and the teacher time (5 passes per clip)
+    teacher_weights: Optional[str] = None          # V-JEPA encoder-only file (Kaggle dataset, extract_vjepa_encoder.py); None = 5.2 GB download
     # ── geometry (D-047: AnyUp 2D resolutions) ────────────────────────────
     teacher_px: int = 224      # teacher input px (grid g = 14); ↑ 448 OOMs on a T4 (T14). Sets grid, view
     r: int = 2                 # zoom: view = teacher_px * r = 448 px, output grid 28; ↑ memory ∝ r²; depends: data view size
@@ -56,6 +59,7 @@ class CropTrainConfig:
     lambda_inp: float = 0.1
     lambda_sc: float = 0.1
     lambda_temporal: float = 0.2
+    lambda_tgm_mag: float = 0.0         # A' temporal-magnitude term (T22, from T08_training); 0 = off, not computed; > 0 adds ≈ 30 MB (est.)
     temporal_warmup_steps: int = 1000   # O3: λ_temporal ramps 0 → full over these steps, from step 0
     # ── optimisation ──────────────────────────────────────────────────────
     lr: float = 2e-4
@@ -91,7 +95,8 @@ class CropTrainConfig:
     def lambdas(self, step: int) -> Dict[str, float]:
         w = self.temporal_warmup_steps
         ramp = 1.0 if w <= 0 else min(1.0, step / w)
-        return dict(rec=self.lambda_rec, inp=self.lambda_inp, sc=self.lambda_sc, temporal=self.lambda_temporal * ramp)
+        return dict(rec=self.lambda_rec, inp=self.lambda_inp, sc=self.lambda_sc, temporal=self.lambda_temporal * ramp,
+                    tgm_mag=self.lambda_tgm_mag * ramp)          # A' ramps with the temporal term (T08 Q5b)
 
     def check(self):
         if self.batch % self.windows_per_clip:
@@ -251,7 +256,8 @@ def _set_rng_state(st, gen):
         torch.cuda.set_rng_state(st["cuda"])
 
 
-STEP_COLS = ("step", "total", "rec", "inp", "sc", "temporal", "lambda_temporal", "grad_norm", "lr", "s_step", "data_wait")
+STEP_COLS = ("step", "total", "rec", "inp", "sc", "temporal", "tgm_mag", "lambda_temporal", "lambda_tgm_mag", "grad_norm", "lr",
+             "s_step", "data_wait")
 
 
 def _log_step(path, row):
@@ -297,7 +303,7 @@ def validate(cfg, teacher, student, names, rank, world, device, amp_dtype, log=p
             sums[k] = sums.get(k, 0.0) + float(v) * view.shape[0]
         n += view.shape[0]
     n_all = _all_sum(float(n), device, world)
-    res = {k: _all_sum(sums.get(k, 0.0), device, world) / max(n_all, 1) for k in ("total", "rec", "inp", "sc", "temporal")}
+    res = {k: _all_sum(sums.get(k, 0.0), device, world) / max(n_all, 1) for k in ("total", "rec", "inp", "sc", "temporal", "tgm_mag")}
     res["clips"] = n_all
     student.train()
     return res
@@ -337,7 +343,14 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
     student = cs.StudentStep(anyup).to(device).train()
     frozen = cs.freeze_unused(student)                                  # out_proj: never used (see freeze_unused)
     if teacher is None:
-        teacher = cs.Teacher.from_pretrained(cfg.teacher_model, device)
+        # rank 0 first: it fetches the V-JEPA code (and the weights, if not given) alone; the others then read them
+        if not main:
+            _barrier(world)
+        teacher = cs.teacher_from_name(cfg.teacher_model, device, cfg.teacher_weights)
+        if main:
+            _barrier(world)
+        say(f"[train] teacher {cfg.teacher_model}: {teacher.dim} channels"
+            + (f", weights {cfg.teacher_weights}" if cfg.teacher_weights else ""))
     teacher.to(device).set_grid(cfg.grid)
 
     opt = torch.optim.AdamW([p for p in student.parameters() if p.requires_grad], lr=cfg.lr,
@@ -444,6 +457,7 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
                          grad_scale=scaler.get_scale() if step % cfg.log_every == 0 else None)
         if main:
             _log_step(log_dir / "steps.csv", dict(step=step, **last, lambda_temporal=cfg.lambdas(step)["temporal"],
+                      lambda_tgm_mag=cfg.lambdas(step)["tgm_mag"],
                       grad_norm=float(gn), lr=opt.param_groups[0]["lr"], s_step=win["step"][-1], data_wait=win["data"][-1]))
         if step % cfg.log_every == 0:
             stats = _gather((peak_alloc, sum(win["step"]) / len(win["step"]), sum(win["data"]) / len(win["data"]),
@@ -454,6 +468,7 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
                 for k, v in last.items():
                     writer.add_scalar(f"loss/{k}", v, step)
                 writer.add_scalar("loss/temporal_lambda", cfg.lambdas(step)["temporal"], step)
+                writer.add_scalar("loss/tgm_mag_lambda", cfg.lambdas(step)["tgm_mag"], step)
                 writer.add_scalar("data/epoch", epoch, step)
                 writer.add_scalar("data/bad_chunks_rank0", bad_chunks, step)           # kept for older runs' dashboards
                 writer.add_scalar("data/bad_chunks_all_ranks", sum(bads), step)     # T10_training

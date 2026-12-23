@@ -32,6 +32,7 @@ from torch.utils.checkpoint import checkpoint
 
 from anyup.backbones import interpolate_videomae_pos
 from anyup.data.training.temporal_dynamics_loss import temporal_dynamics_loss
+from anyup.data.training.tgm_loss import tgm_mag_loss
 from anyup.loss import Cosine_MSE
 from anyup.model import AnyUp
 
@@ -159,6 +160,66 @@ class Teacher:
         return out.reshape(B, T // self.tubelet, self.grid, self.grid, self.dim).permute(0, 4, 1, 2, 3).contiguous()
 
 
+class VJEPATeacher:
+    """Frozen V-JEPA 2.1 encoder as the training teacher (T22, D-076); same interface as Teacher.
+    16 real frames per clip → 8 feature frames (tubelet 2, `clip` mode as VJEPA21Adapter). Rotary positions
+    rescale themselves to any grid, so set_grid only records the grid."""
+    patch, tubelet, frames = 16, 2, 16
+    VARIANTS = {"vjepa21-large": "large", "vjepa21-base": "base"}
+
+    def __init__(self, model, device, dim: int, name: str = "vjepa21"):
+        self.model = model.eval().requires_grad_(False).to(device)
+        self.dim, self.name = dim, name
+        self.attn_impl = "sdpa"                                                         # the official use_sdpa=True
+        self.device, self.grid = torch.device(device), 14
+
+    @classmethod
+    def from_pretrained(cls, name="vjepa21-large", device="cuda", weights=None, cache_dir="/tmp/vjepa21"):
+        """weights: encoder-only file (anyup/scripts/extract_vjepa_encoder.py, the Kaggle dataset); None → the
+        official 5.2 GB file is downloaded into cache_dir."""
+        from anyup.backbones import VJEPA_URL, VJEPA21Adapter, build_vjepa21_encoder
+        if name not in cls.VARIANTS:
+            raise ValueError(f"VJEPATeacher: name must be one of {list(cls.VARIANTS)}, got {name!r}")
+        arch, fname, dim = VJEPA21Adapter.VARIANTS[cls.VARIANTS[name]]
+        model = build_vjepa21_encoder(arch, f"{cache_dir}/code", weights or f"{cache_dir}/{fname}", f"{VJEPA_URL}/{fname}")
+        return cls(model, device, dim, name)
+
+    def to(self, device):
+        device = torch.device(device)
+        if device != self.device:
+            self.model.to(device)
+            self.device = device
+        return self
+
+    def set_grid(self, grid: int):
+        self.grid = grid
+        return self
+
+    @torch.no_grad()
+    def __call__(self, video):
+        """video (B, 16, 3, H, W) ImageNet-normalized -> (B, C, 8, grid, grid); H, W resized to grid * 16."""
+        B, T, C, H, W = video.shape
+        if T != self.frames:
+            raise ValueError(f"VJEPATeacher: needs {self.frames} frames, got {T}")
+        px, g, t = self.grid * self.patch, self.grid, self.frames // self.tubelet
+        if (H, W) != (px, px):
+            video = F.interpolate(video.reshape(B * T, C, H, W), size=(px, px), mode="bilinear",
+                                  align_corners=False).view(B, T, C, px, px)
+        tokens = self.model(video.permute(0, 2, 1, 3, 4))                              # (B, 3, 16, px, px) -> (B, t*g*g, dim)
+        if tuple(tokens.shape) != (B, t * g * g, self.dim):
+            raise RuntimeError(f"VJEPATeacher: encoder returned {tuple(tokens.shape)}, expected {(B, t * g * g, self.dim)}")
+        return tokens.reshape(B, t, g, g, self.dim).permute(0, 4, 1, 2, 3).contiguous()   # token order (t, h, w)
+
+
+def teacher_from_name(name: str, device="cuda", weights: Optional[str] = None):
+    """Config name -> teacher: "vjepa21-large" / "vjepa21-base" (V-JEPA 2.1, T22) or a HF VideoMAE id (T15)."""
+    if name in VJEPATeacher.VARIANTS:
+        return VJEPATeacher.from_pretrained(name, device, weights)
+    if weights:
+        raise ValueError(f"teacher_from_name: teacher_weights is only used by V-JEPA teachers, not {name!r}")
+    return Teacher.from_pretrained(name, device)
+
+
 # ── gradient checkpointing ────────────────────────────────────────────────────────────────────────────
 class _Ckpt(nn.Module):
     """Runs the wrapped module under non-reentrant activation checkpointing (inputs kept, rest recomputed)."""
@@ -267,8 +328,9 @@ def crop_losses(teacher: Teacher, student: nn.Module, view: torch.Tensor, offset
     clip_idx per student item: its clip in `view`; default 0..Bc-1 (one window per clip)
     sc       "feat" or "guide"; guide_aug_fn(guide (B, 3, T, G, G)) -> changed guide (sc="guide")
     student_ctx  context manager around the student part (the profiler's offload hooks); default none
-    Returns weighted terms {"rec", "inp", "sc", "temporal"} and "total" (0-dim tensors); "temporal" is 0 for
-    a 1-tubelet window."""
+    lambdas  {"rec", "inp", "sc", "temporal"} and optionally "tgm_mag" (A', T22; missing or 0 = not computed)
+    Returns weighted terms {"rec", "inp", "sc", "temporal", "tgm_mag"} and "total" (0-dim tensors); "temporal"
+    and "tgm_mag" are 0 for a 1-tubelet window."""
     if sc not in SC_VARIANTS:
         raise ValueError(f"crop_losses: sc must be one of {SC_VARIANTS}, got {sc!r}")
     if sc == "guide" and guide_aug_fn is None:
@@ -311,8 +373,16 @@ def crop_losses(teacher: Teacher, student: nn.Module, view: torch.Tensor, offset
             tmp = sum(temporal_dynamics_loss(slice_pred(pred, off_items[k], g), gts[k]) for k in range(K))
             out["temporal"] = tmp / K * lambdas["temporal"]
             loss = loss + out["temporal"]
+            lam_mag = lambdas.get("tgm_mag", 0.0)
+            if lam_mag > 0:                     # λ = 0: not computed, so the step is exactly the pre-T22 code path
+                mag = sum(tgm_mag_loss(slice_pred(pred, off_items[k], g), gts[k]) for k in range(K))
+                out["tgm_mag"] = mag / K * lam_mag
+                loss = loss + out["tgm_mag"]
+            else:
+                out["tgm_mag"] = torch.zeros((), device=loss.device)
         else:
             out["temporal"] = torch.zeros((), device=loss.device)
+            out["tgm_mag"] = torch.zeros((), device=loss.device)
         out["total"] = loss
         tick("loss")
     return out

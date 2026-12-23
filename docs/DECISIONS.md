@@ -760,3 +760,11 @@ Entry format:
 - **Decision:** Both branches had used D-060–D-063 and S31. Monzir: keep `main`'s (pushed); `new-experiments`' D-060…D-070 → D-064…D-074 and S31…S33 → S32…S34, with every reference on that side updated. Monzir confirms he owns λ tuning (D-063 over D-064 (2)). Conflicts: issues v2 C8 / C9 from `main`, C10 from `new-experiments`; T15 log keeps both sides; Muaaz's Task Index from `main`.
 - **Where:** `docs/DECISIONS.md`, `docs/skipped_and_future_concerns.md`, P3 docs, T15, T01_training log, P2 `plan.md`, Muaaz's `plan.md`, issues v2.
 - **Affects:** D-064 (part (2) overridden). Any message or note outside the repo that quotes the old `new-experiments` IDs (D-060–D-070, S31–S33).
+
+## D-076 — V-JEPA 2.1 becomes the training teacher; tuning plan T23; T08 / T09 moved to Monzir's T22 / T23
+
+- **Date:** 2026-12-23
+- **Branch:** `main` (docs only; code on `feat/t22-vjepa-teacher`, runs on `run/t23-tuning`)
+- **Decision:** Monzir: (1) the training teacher is **V-JEPA 2.1 ViT-L** (224 px, `clip` mode, encoder weights as a Kaggle dataset), not VideoMAE-base (T22). (2) Tuning starts now, as **T23**: one factor at a time, full 3000-step runs, 3 rounds × up to 6 parallel Kaggle sessions (≤ 12 h each), a seed-2 repeat for the noise floor, winners picked by Exp 3 J&F (V-JEPA 2.1 480p) on **20 DAVIS-2017 train clips**, so the reported val clips are not used for selection. (3) Monzir does the remaining work alone until training starts: T08_training's A′ (`tgm_mag`, approved design, no code yet) is implemented in T22, its runs E0 / E−1 / E1 become T23 runs; T09_training (λ tuning) is T23's round R2. Both close as moved.
+- **Where:** `docs/plan/P2_optimization/` (T22, T23, `plan.md`); Muaaz's `plan.md` (T08 / T09 rows); T08_training, T09_training (status, log); issues v2 B1.
+- **Affects:** D-064 (B1 "V-JEPA teacher on hold until T08" → done now, before tuning). D-062 / D-063 (T08 runs and λ ownership → T23; the λ calibration rule is kept). D-058 (init stays `anyup_paper.pth`). D-047 (teacher px 224 kept; memory re-measured by T22's smoke run). T08's blocker (B2 row) had been dropped by D-066.
