@@ -1,0 +1,175 @@
+"""T23: hyperparameter tuning, one factor at a time (OFAT), 3 rounds × up to 6 parallel Kaggle runs.
+
+Used by training/Train_3D_crop.ipynb (cell 2: RUN → config overrides) and experiments/t23_select_exp3.ipynb
+(selection clips, round summary). The plan and every decision: docs/plan/P2_optimization/T23_hyperparameter_tuning.md.
+
+Each run changes one value from its round's baseline. R1's baseline is the CropTrainConfig default (T15 values +
+V-JEPA 2.1 teacher, D-076 / D-077). R2's baseline combines R1's winners (R1_WINNERS, filled in after R1 with
+Monzir's decision); R3 is written after R2. A run that needs a value not decided yet raises, so a notebook can
+never start a run on a guessed setting.
+"""
+from __future__ import annotations
+
+import random
+from dataclasses import fields, replace
+from typing import Dict, List, Optional, Sequence
+
+SEED2 = 43                     # the noise-floor repeat (base seed 42, CropTrainConfig.seed)
+
+R1: Dict[str, Dict] = {
+    "r1_base":   {},                               # = T08_training's E0
+    "r1_seed2":  {"seed": SEED2},                  # noise floor: same settings, other data order / crops
+    "r1_lr1e-4": {"lr": 1e-4},
+    "r1_lr4e-4": {"lr": 4e-4},
+    "r1_fps15":  {"data_fps": 15},                 # v2 B5: 2× motion per tubelet pair, same cost
+    "r1_sc1":    {"lambda_sc": 1.0},               # v2 B3: sc is ≈ 0.1 % of the loss at 0.1
+}
+
+# Filled in after R1 (Monzir's decision, logged in T23 + a D-entry). None = R2 cannot start yet.
+R1_WINNERS: Optional[Dict] = None
+# r2_tgm's two lambdas, from calibrate_tgm() on r1_base (T08 Design 6). None = r2_tgm cannot start yet.
+R2_TGM_LAMBDAS: Optional[Dict] = None
+
+R2_CHANGES: Dict[str, Dict] = {                    # each on top of R1_WINNERS
+    "r2_base":  {},
+    "r2_lt0":   {"lambda_temporal": 0.0},          # = T08's E−1: what the temporal term buys or costs
+    "r2_lt2x":  {"lambda_temporal": "2x"},         # 2 × r2_base's value
+    "r2_tgm":   "R2_TGM_LAMBDAS",                  # = T08's E1: A' on, both temporal lambdas calibrated
+    "r2_wu250": {"temporal_warmup_steps": 250},
+    "r2_inp0":  {"lambda_inp": 0.0},               # AnyUp 2D's value
+}
+
+
+def run_names() -> List[str]:
+    return list(R1) + list(R2_CHANGES)
+
+
+def run_overrides(name: str, base=None) -> Dict:
+    """Config overrides of a T23 run. base: the CropTrainConfig the overrides apply to (for "2x")."""
+    if name in R1:
+        return dict(R1[name])
+    if name not in R2_CHANGES:
+        raise KeyError(f"run_overrides: unknown run {name!r}; known: {run_names()}")
+    if R1_WINNERS is None:
+        raise ValueError(f"run_overrides: {name} is an R2 run, but R1_WINNERS is not set yet (anyup/tuning.py)")
+    change = R2_CHANGES[name]
+    if change == "R2_TGM_LAMBDAS":
+        if R2_TGM_LAMBDAS is None:
+            raise ValueError("run_overrides: r2_tgm needs R2_TGM_LAMBDAS (calibrate_tgm on r1_base) in anyup/tuning.py")
+        change = R2_TGM_LAMBDAS
+    out = dict(R1_WINNERS)
+    for k, v in change.items():
+        if v == "2x":
+            if base is None:
+                raise ValueError(f"run_overrides: {name} doubles {k}, so it needs the base config")
+            v = 2 * out.get(k, getattr(base, k))
+        out[k] = v
+    return out
+
+
+def apply_overrides(cfg, overrides: Dict):
+    """New CropTrainConfig with the overrides; an unknown key is an error (a typo would otherwise be ignored)."""
+    names = {f.name for f in fields(cfg)}
+    unknown = sorted(set(overrides) - names)
+    if unknown:
+        raise KeyError(f"apply_overrides: not CropTrainConfig fields: {unknown}")
+    return replace(cfg, **overrides).check()
+
+
+def config_diff(cfg, base) -> Dict:
+    """{field: (base value, run value)} for every field that differs (run_name / out_dir / paths included)."""
+    return {f.name: (getattr(base, f.name), getattr(cfg, f.name)) for f in fields(cfg)
+            if getattr(cfg, f.name) != getattr(base, f.name)}
+
+
+def calibrate_tgm(val_total: float, val_temporal: float, lambda_temporal: float, tgm_mag_raw: float,
+                  share: Optional[float] = None) -> Dict[str, float]:
+    """T08 Design 6: λs for r2_tgm so the current temporal loss and A' each hold half of the temporal share.
+
+    From r1_base's last validation (weighted terms): N = val_total − val_temporal (the other terms),
+    s = val_temporal / val_total (temporal share; or `share`), T_raw = val_temporal / lambda_temporal.
+    tgm_mag_raw: mean unweighted A' of r1_base's final checkpoint (its report, `tgm_mag`).
+    λ = (s/2) · N / ((1 − s) · raw). At r1_base's final state the two temporal terms then each hold s/2 of the
+    total and rec / inp / sc keep their weights."""
+    if not (val_total > val_temporal > 0 and lambda_temporal > 0 and tgm_mag_raw > 0):
+        raise ValueError("calibrate_tgm: need val_total > val_temporal > 0, lambda_temporal > 0, tgm_mag_raw > 0")
+    n = val_total - val_temporal
+    s = val_temporal / val_total if share is None else share
+    t_raw = val_temporal / lambda_temporal
+    k = (s / 2) * n / (1 - s)
+    return {"lambda_temporal": k / t_raw, "lambda_tgm_mag": k / tgm_mag_raw}
+
+
+def select_clips(names: Sequence[str], n: int = 20, seed: int = 0) -> List[str]:
+    """The fixed selection clips: a seeded draw from the DAVIS-2017 *train* split (T23 Q5), in sorted order."""
+    names = sorted(names)
+    if n > len(names):
+        raise ValueError(f"select_clips: {n} clips asked, {len(names)} available")
+    return sorted(random.Random(seed).sample(names, n))
+
+
+def summarize_round(per_clip_jf: Dict[str, Dict[str, Dict]], baseline: str, noise: Optional[str] = None,
+                    train_metrics: Optional[Dict[str, Dict]] = None) -> List[Dict]:
+    """One row per run, best first.
+
+    per_clip_jf   {run: {clip: {"J", "F", "JF"}}} on the same selection clips (clip means, as summarize_jf's per_clip)
+    baseline      the round's baseline run; every row gets its delta and a paired test against it
+    noise         the seed-2 repeat of the baseline: noise floor = |JF(noise) − JF(baseline)|; a run is a
+                  "win" only if it beats the baseline by more than the floor and on more clips than not
+    train_metrics {run: {...}} (e.g. the report's val means rec / motion / tmp, s/step, peak GiB), copied in."""
+    from anyup.metrics import paired_stats
+    if baseline not in per_clip_jf:
+        raise KeyError(f"summarize_round: baseline {baseline!r} has no results")
+    clips = sorted(per_clip_jf[baseline])
+    for run, pc in per_clip_jf.items():
+        if sorted(pc) != clips:
+            raise ValueError(f"summarize_round: {run} has clips {sorted(pc)}, the baseline has {clips}")
+    mean = lambda run, k: sum(per_clip_jf[run][c][k] for c in clips) / len(clips)
+    floor = abs(mean(noise, "JF") - mean(baseline, "JF")) if noise else None
+    rows = []
+    for run in per_clip_jf:
+        r = dict(run=run, JF=mean(run, "JF"), J=mean(run, "J"), F=mean(run, "F"), n_clips=len(clips))
+        if run != baseline:
+            st = paired_stats([per_clip_jf[run][c]["JF"] for c in clips], [per_clip_jf[baseline][c]["JF"] for c in clips])
+            r.update(dJF=r["JF"] - mean(baseline, "JF"), dF=r["F"] - mean(baseline, "F"), better=st["n_improved"],
+                     worse=st["n_worse"], wilcoxon_p=st["wilcoxon_p_two_sided"])
+            if floor is not None and run != noise:
+                r["win"] = bool(r["dJF"] > floor and st["n_improved"] > st["n_worse"])
+        r.update((train_metrics or {}).get(run, {}))
+        rows.append(r)
+    for r in rows:
+        r["noise_floor"] = floor
+    return sorted(rows, key=lambda r: -r["JF"])
+
+
+def train_metrics(run_dir, step: Optional[int] = None) -> Dict[str, float]:
+    """Guardrail numbers of one run from its output folder (missing files → missing keys):
+    report/report.json  val means of the checkpoint at `step` (default: the last one): rec, cos, tmp, motion, tgm_mag
+    logs/steps.csv      s_step: mean seconds per step after step 20 (rank 0)
+    train.log           peak_gib: highest 'peak GiB [...]' of any GPU"""
+    import csv
+    import json
+    import re
+    from pathlib import Path
+    run_dir, out = Path(run_dir), {}
+    rep = run_dir / "report" / "report.json"
+    if rep.exists():
+        val = (json.loads(rep.read_text()).get("eval") or {}).get("val") or {}
+        steps = sorted(int(k) for k in val if k.isdigit())
+        key = str(step if step is not None else (steps[-1] if steps else ""))
+        for m in ("rec", "cos", "tmp", "motion", "tgm_mag"):
+            v = [r[m] for r in val.get(key, []) if r.get(m) is not None]
+            if v:
+                out[m] = sum(v) / len(v)
+    st = run_dir / "logs" / "steps.csv"
+    if st.exists():
+        with open(st) as f:
+            s = [float(r["s_step"]) for r in csv.DictReader(f) if float(r["step"]) > 20 and r.get("s_step")]
+        if s:
+            out["s_step"] = sum(s) / len(s)
+    log = run_dir / "train.log"
+    if log.exists():
+        peaks = [float(x) for m in re.findall(r"peak GiB \[([\d., ]+)\]", log.read_text()) for x in m.split(",")]
+        if peaks:
+            out["peak_gib"] = max(peaks)
+    return out

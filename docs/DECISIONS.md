@@ -768,3 +768,11 @@ Entry format:
 - **Decision:** Monzir: (1) the training teacher is **V-JEPA 2.1 ViT-L** (224 px, `clip` mode, encoder weights as a Kaggle dataset), not VideoMAE-base (T22). (2) Tuning starts now, as **T23**: one factor at a time, full 3000-step runs, 3 rounds × up to 6 parallel Kaggle sessions (≤ 12 h each), a seed-2 repeat for the noise floor, winners picked by Exp 3 J&F (V-JEPA 2.1 480p) on **20 DAVIS-2017 train clips**, so the reported val clips are not used for selection. (3) Monzir does the remaining work alone until training starts: T08_training's A′ (`tgm_mag`, approved design, no code yet) is implemented in T22, its runs E0 / E−1 / E1 become T23 runs; T09_training (λ tuning) is T23's round R2. Both close as moved.
 - **Where:** `docs/plan/P2_optimization/` (T22, T23, `plan.md`); Muaaz's `plan.md` (T08 / T09 rows); T08_training, T09_training (status, log); issues v2 B1.
 - **Affects:** D-064 (B1 "V-JEPA teacher on hold until T08" → done now, before tuning). D-062 / D-063 (T08 runs and λ ownership → T23; the λ calibration rule is kept). D-058 (init stays `anyup_paper.pth`). D-047 (teacher px 224 kept; memory re-measured by T22's smoke run). T08's blocker (B2 row) had been dropped by D-066.
+
+## D-077 — V-JEPA teacher runs in fp16 on its own (student precision unchanged)
+
+- **Date:** 2026-12-23
+- **Branch:** `t22-vjepa-teacher`
+- **Decision:** Monzir: the frozen V-JEPA teacher runs under its own fp16 autocast. T4 measurement (T22): fp16 0.20 s/pass vs bf16 1.11 s, and fp16 is closer to fp32 (cos 0.999997 vs 0.999879). The student keeps `amp = "bf16"`. `teacher_amp` config field (None = fp16 for V-JEPA; VideoMAE unchanged).
+- **Where:** `anyup/data/training/crop_step.py` (`VJEPATeacher`, `teacher_from_name`), `crop_train.py`, `crop_report.py`, `training/Train_3D_crop.ipynb` cell 2, `tests/test_crop_step.py`; T22 log.
+- **Affects:** P2 `plan.md` "Deferred: fp16 / bf16 … per-GPU training precision" (still deferred for the student; this covers only the frozen teacher, which has no gradients and needs no GradScaler). T23 Q3 (3000 steps now expected to fit 12 h, est. 6.5–7.5 h). D-076.

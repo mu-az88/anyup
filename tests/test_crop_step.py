@@ -171,6 +171,7 @@ def test_vjepa_teacher_shapes_and_layout():
     b[1, 6:8, :, 16:32, 0:16] = 0                                          # clip 1, tubelet 3, row 1, column 0
     d = (t(b) - out).abs().sum(1)                                          # (B, 8, g, g)
     assert d[1, 3, 1, 0] > 0 and int((d > 0).sum()) == 1
+    assert out.dtype == torch.float32
     assert t(torch.rand(1, 16, 3, 48, 48)).shape == (1, 16, 8, 2, 2)       # resized to grid · 16 px first
     assert t.set_grid(3)(torch.rand(1, 16, 3, 48, 48)).shape == (1, 16, 8, 3, 3)
     with pytest.raises(ValueError, match="16 frames"):
@@ -188,8 +189,14 @@ def test_teacher_from_name(monkeypatch):
     t = cs.teacher_from_name("vjepa21-large", "cpu", "/kaggle/input/x/vjepa21_vitl_encoder.pth")
     assert isinstance(t, cs.VJEPATeacher) and t.dim == 1024
     assert seen == dict(arch="vit_large", weights="/kaggle/input/x/vjepa21_vitl_encoder.pth")
+    assert t.amp == "fp16"                                                  # default precision (D-077)
+    assert cs.teacher_from_name("vjepa21-large", "cpu", amp="fp32").amp == "fp32"
     with pytest.raises(ValueError, match="only used by V-JEPA"):
         cs.teacher_from_name("MCG-NJU/videomae-base", "cpu", "some.pth")
+    with pytest.raises(ValueError, match="only used by V-JEPA"):
+        cs.teacher_from_name("MCG-NJU/videomae-base", "cpu", amp="fp16")
+    with pytest.raises(ValueError, match="amp must be one of"):
+        cs.VJEPATeacher(_FakeVJEPA(), "cpu", 16, amp="int8")
     with pytest.raises(ValueError, match="must be one of"):
         cs.VJEPATeacher.from_pretrained("vjepa21-huge", "cpu")
 

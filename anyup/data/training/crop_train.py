@@ -42,6 +42,8 @@ class CropTrainConfig:
                                                    #   "vjepa21-base" (768 ch) or "MCG-NJU/videomae-base" (T15). Feature dim sets
                                                    #   the student's value-path memory (∝ C) and the teacher time (5 passes per clip)
     teacher_weights: Optional[str] = None          # V-JEPA encoder-only file (Kaggle dataset, extract_vjepa_encoder.py); None = 5.2 GB download
+    teacher_amp: Optional[str] = None              # V-JEPA's own precision, not the student's (D-077): None = "fp16" (T4: 5.5× faster
+                                                   #   than bf16, closer to fp32); "bf16" / "fp32". Memory: same as bf16 / ≈ +0.6 GB (fp32)
     # ── geometry (D-047: AnyUp 2D resolutions) ────────────────────────────
     teacher_px: int = 224      # teacher input px (grid g = 14); ↑ 448 OOMs on a T4 (T14). Sets grid, view
     r: int = 2                 # zoom: view = teacher_px * r = 448 px, output grid 28; ↑ memory ∝ r²; depends: data view size
@@ -346,10 +348,10 @@ def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teache
         # rank 0 first: it fetches the V-JEPA code (and the weights, if not given) alone; the others then read them
         if not main:
             _barrier(world)
-        teacher = cs.teacher_from_name(cfg.teacher_model, device, cfg.teacher_weights)
+        teacher = cs.teacher_from_name(cfg.teacher_model, device, cfg.teacher_weights, cfg.teacher_amp)
         if main:
             _barrier(world)
-        say(f"[train] teacher {cfg.teacher_model}: {teacher.dim} channels"
+        say(f"[train] teacher {cfg.teacher_model}: {teacher.dim} channels, precision {getattr(teacher, 'amp', 'caller autocast')}"
             + (f", weights {cfg.teacher_weights}" if cfg.teacher_weights else ""))
     teacher.to(device).set_grid(cfg.grid)
 

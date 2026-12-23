@@ -1,0 +1,97 @@
+"""tests/test_tuning.py — T23 run table, overrides, A' calibration, clip draw, round summary (CPU, no data)."""
+import sys
+
+import pytest
+
+sys.path.insert(0, ".")
+from anyup import tuning
+from anyup.data.training.crop_train import CropTrainConfig
+
+
+def test_r1_base_is_the_default_config():
+    base = CropTrainConfig()
+    cfg = tuning.apply_overrides(base, tuning.run_overrides("r1_base"))
+    assert tuning.config_diff(cfg, base) == {}
+    assert base.teacher_model == "vjepa21-large"
+
+
+def test_every_r1_override_is_a_config_field_and_changes_one_value():
+    base = CropTrainConfig()
+    for name in tuning.R1:
+        diff = tuning.config_diff(tuning.apply_overrides(base, tuning.run_overrides(name)), base)
+        assert len(diff) == (0 if name == "r1_base" else 1), (name, diff)
+
+
+def test_unknown_key_and_run_are_refused():
+    with pytest.raises(KeyError, match="not CropTrainConfig fields"):
+        tuning.apply_overrides(CropTrainConfig(), {"lamda_sc": 1.0})
+    with pytest.raises(KeyError, match="unknown run"):
+        tuning.run_overrides("r1_lr3e-4")
+
+
+def test_r2_waits_for_r1_winners(monkeypatch):
+    with pytest.raises(ValueError, match="R1_WINNERS"):
+        tuning.run_overrides("r2_base")
+    monkeypatch.setattr(tuning, "R1_WINNERS", {"lr": 1e-4})
+    base = CropTrainConfig()
+    assert tuning.run_overrides("r2_base") == {"lr": 1e-4}
+    assert tuning.run_overrides("r2_lt2x", base) == {"lr": 1e-4, "lambda_temporal": pytest.approx(0.4)}
+    assert tuning.run_overrides("r2_lt0") == {"lr": 1e-4, "lambda_temporal": 0.0}
+    with pytest.raises(ValueError, match="R2_TGM_LAMBDAS"):
+        tuning.run_overrides("r2_tgm")
+    monkeypatch.setattr(tuning, "R2_TGM_LAMBDAS", {"lambda_temporal": 0.1, "lambda_tgm_mag": 0.3})
+    assert tuning.run_overrides("r2_tgm") == {"lr": 1e-4, "lambda_temporal": 0.1, "lambda_tgm_mag": 0.3}
+    for name in tuning.R2_CHANGES:                                       # all valid configs
+        tuning.apply_overrides(base, tuning.run_overrides(name, base))
+
+
+def test_calibrate_tgm_halves_the_temporal_share():
+    # weighted val terms: total 1.0, temporal 0.24 at λ 0.2 → T_raw 1.2; A' raw 0.05
+    lam = tuning.calibrate_tgm(1.0, 0.24, 0.2, 0.05)
+    n, s = 0.76, 0.24
+    tmp, mag = lam["lambda_temporal"] * 1.2, lam["lambda_tgm_mag"] * 0.05
+    assert tmp == pytest.approx(mag) and (tmp + mag) / (n + tmp + mag) == pytest.approx(s)
+    assert lam["lambda_temporal"] == pytest.approx(0.1)                  # T08: 0.2 → 0.1 when numbers share clips
+    with pytest.raises(ValueError):
+        tuning.calibrate_tgm(1.0, 0.0, 0.2, 0.05)
+
+
+def test_select_clips_fixed_and_seeded():
+    names = [f"clip{i:02d}" for i in range(60)]
+    a = tuning.select_clips(names, 20, 0)
+    assert a == tuning.select_clips(list(reversed(names)), 20, 0)         # input order does not matter
+    assert len(set(a)) == 20 and a == sorted(a) and a != tuning.select_clips(names, 20, 1)
+    with pytest.raises(ValueError):
+        tuning.select_clips(names[:5], 20)
+
+
+def _pc(vals):
+    return {f"c{i}": {"J": v - .01, "F": v + .01, "JF": v} for i, v in enumerate(vals)}
+
+
+def test_summarize_round_deltas_noise_and_win():
+    res = {"base": _pc([.5, .6, .7, .4]), "seed2": _pc([.51, .6, .7, .4]),        # floor 0.0025
+           "good": _pc([.55, .65, .72, .41]), "tiny": _pc([.501, .6, .7, .4])}
+    rows = {r["run"]: r for r in tuning.summarize_round(res, "base", "seed2", {"good": {"s_step": 8.1}})}
+    assert rows["base"]["JF"] == pytest.approx(.55) and "dJF" not in rows["base"]
+    assert rows["good"]["dJF"] == pytest.approx(.0325) and rows["good"]["better"] == 4 and rows["good"]["win"]
+    assert not rows["tiny"]["win"]                                       # 0.00025 < noise floor 0.0025
+    assert "win" not in rows["seed2"] and rows["good"]["s_step"] == 8.1
+    assert rows["good"]["noise_floor"] == pytest.approx(.0025)
+    with pytest.raises(ValueError, match="clips"):
+        tuning.summarize_round({"base": _pc([.5, .6]), "x": _pc([.5])}, "base")
+
+
+def test_train_metrics_reads_report_steps_and_log(tmp_path):
+    import json
+    (tmp_path / "report").mkdir()
+    (tmp_path / "logs").mkdir()
+    rows = [dict(rec=.10, cos=.9, tmp=.03, motion=.5, tgm_mag=.02), dict(rec=.12, cos=.8, tmp=.05, motion=.7, tgm_mag=.04)]
+    (tmp_path / "report" / "report.json").write_text(json.dumps({"eval": {"val": {"init": rows, "1500": rows[:1], "3000": rows}}}))
+    (tmp_path / "logs" / "steps.csv").write_text("step,s_step\n5,99\n30,8\n40,10\n")
+    (tmp_path / "train.log").write_text("x peak GiB [9.1, 9.8] y\nz peak GiB [10.2, 9.9]\n")
+    m = tuning.train_metrics(tmp_path)
+    assert m["rec"] == pytest.approx(.11) and m["motion"] == pytest.approx(.6)          # last checkpoint = 3000
+    assert tuning.train_metrics(tmp_path, 1500)["rec"] == pytest.approx(.10)
+    assert m["s_step"] == pytest.approx(9.0) and m["peak_gib"] == pytest.approx(10.2)
+    assert tuning.train_metrics(tmp_path / "missing") == {}

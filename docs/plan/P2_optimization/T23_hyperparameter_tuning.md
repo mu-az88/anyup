@@ -4,8 +4,8 @@
 |---|---|
 | Task ID | T23 |
 | Plan | P2 Optimization (`plan.md`), follow-up "Hyperparameter tuning" |
-| Branch | `run/t23-tuning` (planned; Monzir creates it from `main` after T22 is merged) |
-| Status | Q&A (task file written 2026-12-23, waiting for Monzir's OK) |
+| Branch | `t22-vjepa-teacher` (Monzir, 2026-12-23: T23 is done on the T22 branch, one branch for both) |
+| Status | in progress (code: run table, selection notebook, round summary) |
 | Depends on | T22 (V-JEPA teacher, A′) |
 | Blocks | the long training run (≈ 50,000 steps) |
 
@@ -27,6 +27,8 @@ Choose the training hyperparameters for the long run with the V-JEPA 2.1 teacher
 | 3 | Run length | **3000 steps** (T15 protocol, so runs compare with T15's numbers). If cell 5 of the first R1 runs prints > ≈ 13.5 s/step (T22 estimate 11–13), 3000 steps do not fit in 12 h: the run saves and resumes in a second session (exact resume, T15), or this answer is revisited. `max_steps` stays 50,000 (cosine `T_max`), so every run is a prefix of the long run. |
 | 4 | Selection metric | **Exp 3 J&F on V-JEPA 2.1 480p → 120×216 (F also reported); guardrails: rec, motion ratio and temporal error not worse** (T08 Q6, kept). A difference smaller than the seed-2 gap of round 1 counts as a tie. |
 | 5 | Selection clips | **20 clips from the DAVIS-2017 *train* split** (fixed list, seeded draw), not the 30 *val* clips reported in the paper (Monzir: recommendation accepted, 2026-12-23). The val clips are scored once, for the final settings only. |
+| 7 | Branch | **`t22-vjepa-teacher`, shared with T22** (Monzir, 2026-12-23), not a separate `run/t23-tuning`. |
+| 8 | Student precision | **bf16, as T15** (Monzir, 2026-12-23). The T4 check (T22) showed bf16 slower than fp32 and fp16; student fp16 is a later, separate task, so the tuning runs stay comparable. Teacher fp16 (D-077). |
 | 6 | Where T08 / T09 go | **Here** (Monzir, 2026-12-23): E0 = R1 baseline, E−1 = R2 `lt0`, E1 = R2 `tgm`. λ tuning (T09) = R2. |
 
 ## Design
@@ -59,16 +61,17 @@ Baseline (`base`): T15 values + V-JEPA teacher: lr 2e-4, λ rec 1.0 / inp 0.1 / 
 
 ### Notebooks
 
-- **Training: `training/Train_3D_crop.ipynb`, one notebook for every run.** Cell 2 gets `RUN = "r1_base"` and a table `RUNS = {name: overrides}` holding the whole grid above. The notebook applies the overrides to the base config, writes `cfg_in.json` and prints the diff vs base. Six Kaggle copies differ only in `RUN`. `run_name` = `RUN`, so outputs never mix (D-037). Resume: point `resume` at the last checkpoint of the same run (Kaggle input).
-- **Selection: `experiments/t23_select_exp3.ipynb`** (new, based on `exp3_vjepa_upsampling.ipynb`): `SPLIT = "train"`, the fixed 20-clip list, `CHECKPOINTS = [...]` (all of a round), runs `anyup3d` only per checkpoint; `native`, `bilinear`, `anyup2d` once per clip list, cached. Per-clip and per-checkpoint results saved to disk, resumes over sessions. Estimate: ≈ 4 min per clip per checkpoint → 6 checkpoints × 20 clips ≈ 8 h (one session, two if needed).
-- **Summary:** `anyup/tuning.py` (`summarize_round`): reads the selection results + each run's last validation + report metrics → one table per round (J&F, F, Δ vs round baseline, noise floor, guardrails, s/step, peak GiB), saved as CSV / JSON. Unit test on made-up results.
+- **Run table: `anyup/tuning.py`** (_changed 2026-12-23: in a tested module, not a notebook table_): `R1` (overrides per run), `R1_WINNERS` and `R2_TGM_LAMBDAS` (None until decided: an R2 run then raises instead of starting on a guess), `R2_CHANGES`, `run_overrides(name, base)`, `apply_overrides` (unknown field → error), `config_diff`, `calibrate_tgm` (T08 Design 6), `select_clips`, `summarize_round`, `train_metrics` (guardrails from a run's `report/report.json`, `logs/steps.csv`, `train.log`). Test: `tests/test_tuning.py`.
+- **Training: `training/Train_3D_crop.ipynb`, one notebook for every run.** Cell 2 gets `RUN = "r1_base"`; the notebook applies `tuning.run_overrides(RUN)` to the cell's base config, writes `cfg_in.json` and prints the diff vs base. Six Kaggle copies differ only in `RUN`. `run_name` = `RUN`, so outputs never mix (D-037). Resume: point `resume` at the last checkpoint of the same run (Kaggle input).
+- **Selection: `experiments/t23_select_exp3.ipynb`** (new, based on `exp3_vjepa_upsampling.ipynb`, same settings): the 20 train clips (`select_clips`, seed 0; refused if any is a val clip), every checkpoint found as `/kaggle/input/**/checkpoints/anyup3d_step3000.pth` (run name = its folder; step checked), V-JEPA features once per clip, then `native`, `bilinear`, `anyup2d` and one AnyUp3D per checkpoint (2 guide frames per feature frame, `window_t` 4 = 3 at 4 feature frames per call). One JSON per (run, clip), so a stopped session resumes (`RESUME_DIR`). Uses the encoder dataset via a symlink under the official file name (the builder reads both formats). Estimate: ≈ 4 min per clip per checkpoint → 6 checkpoints × 20 clips ≈ 8 h (one session, two if needed).
+- **Summary:** `summarize_round` (cell 5 of the selection notebook): one row per run, best first: J&F, J, F, ΔJ&F / ΔF vs the baseline, clips better / worse, Wilcoxon p, noise floor, `win` (Δ > floor and more clips better than worse), and the guardrails rec / motion / tmp / s/step / peak GiB. Saved as `round_summary_per_item.csv` / `_summary.json`.
 
 ## Steps
 
 1. After T22 is merged: when R1 starts, read s/step and peak GiB from cell 5 of the first notebook; log them here; confirm 3000 steps fit in 12 h (Q3).
 2. Fix the 20 train clips (seeded draw, listed here) and `summarize_round` + test.
 3. Training notebook: `RUN` / `RUNS` cell + diff print.
-4. Selection notebook; check on 2 clips × 1 checkpoint that `anyup2d` / `native` agree with T16's numbers on the val split (same code path, other split).
+4. Selection notebook. _(Changed: no separate val-split check; the notebook calls the same functions as T16, which reproduced the paper. Sanity check instead: `native` on the train clips should be in V-JEPA's range, ≈ 0.6–0.75.)_
 5. **R1:** Monzir starts 6 sessions; then the selection notebook; summary → R1 winners (Monzir decides). Then calibrate `r2_tgm` from `r1_base` (T08 Design 6).
 6. **R2**, same; **R3**, same.
 7. Final settings: score the winner once on the 30 DAVIS val clips (the reported benchmark). Record the settings and D-xxx.
@@ -76,7 +79,7 @@ Baseline (`base`): T15 values + V-JEPA teacher: lr 2e-4, λ rec 1.0 / inp 0.1 / 
 ## Tests / Regression Checks
 
 - `RUNS` overrides: every override key exists in `CropTrainConfig` (error otherwise); `r1_base` gives exactly the default config.
-- Selection notebook on val clips gives T16's numbers for `native` / `anyup2d` (same code, split changed only).
+- Selection notebook: `native` J&F on the 20 train clips in V-JEPA's range (≈ 0.6–0.75); every checkpoint's step = 3000 (checked in cell 3).
 - `summarize_round` unit test.
 
 ## Done When
@@ -88,3 +91,10 @@ Baseline (`base`): T15 values + V-JEPA teacher: lr 2e-4, λ rec 1.0 / inp 0.1 / 
 
 - 2026-12-23 — Task file written. Monzir: V-JEPA teacher, ≤ 6 sessions × ≤ 12 h, "the standard option" (full-length OFAT), all recommendations accepted (train-split selection clips, A′ as a run, T22 / T23 split). Takes over T08_training's runs and T09_training. D-076.
 - 2026-12-23 — No separate smoke session (T22 Q8): s/step and peak come from cell 5 of the first R1 runs (Q3, Step 1, R3 row updated).
+- 2026-12-23 — Q7 (branch: shared with T22) and Q8 (student stays bf16) answered by Monzir. Q3 expectation: with the fp16 teacher (D-077) 3000 steps are estimated at ≈ 6.5–7.5 h, inside 12 h. The encoder is on Kaggle as dataset `vjepa21_vitl_encoder` (Monzir). Status → in progress.
+- 2026-12-23 — **Steps 2–4 written (no local run: no torch here; all files compile).**
+  - `anyup/tuning.py` + `tests/test_tuning.py` (8 tests: r1_base = default config; every R1 run changes exactly one field; unknown run / field refused; R2 refuses until `R1_WINNERS` / `R2_TGM_LAMBDAS` are set, then `2x` doubles the base value; `calibrate_tgm` gives each temporal term half of the share and λ_temporal 0.1 on T08's example; `select_clips` fixed and seeded; `summarize_round` deltas / noise floor / win; `train_metrics` reads the three files).
+  - `training/Train_3D_crop.ipynb`: cell 2 `RUN` → overrides + printed diff; cell 4 also runs `test_tuning.py`.
+  - `experiments/t23_select_exp3.ipynb` (5 code cells: setup + tests, config, clips / models / memory check / store, loop, summary).
+  - Checked: the evaluation wrapper's `window_t` 4 equals training's 3 at 4 feature frames per call (all |Δt| ≤ 3), so the selection is not affected by S13.
+  - Design changed: run table in `tuning.py` instead of the notebook; `train_metrics` added; Step 4's val check replaced by the `native` range check (Design, Steps, Tests updated).

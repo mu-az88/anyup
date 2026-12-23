@@ -424,7 +424,7 @@ def make_report(run_dir, out_dir=None, data_root=None, device=None, teacher=None
     if test_models and cks:
         device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         amp = torch.bfloat16 if cfg.amp == "bf16" else torch.float32
-        teacher = (teacher or cs.teacher_from_name(cfg.teacher_model, device, cfg.teacher_weights)).to(device).set_grid(cfg.grid)
+        teacher = (teacher or cs.teacher_from_name(cfg.teacher_model, device, cfg.teacher_weights, cfg.teacher_amp)).to(device).set_grid(cfg.grid)
         split = ct._split_names(cfg, None)
         clips = {"val": collect_clips(cfg, teacher, split["val"], n_val, device, amp),
                  "train": collect_clips(cfg, teacher, split["train"], n_train, device, amp) if n_train else []}
