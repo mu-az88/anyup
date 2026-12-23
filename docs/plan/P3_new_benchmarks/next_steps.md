@@ -1,6 +1,30 @@
 # P3 — What Is Missing, Notes and Suggestions
 
-Written 2026-12-20, when P3 was paused. Read this first when coming back with AnyUp3D trained on these backbones.
+Written 2026-12-20, when P3 was paused; updated 2026-12-23 after the quick test of A. Read this first when coming back with AnyUp3D trained on these backbones.
+
+## How to continue (start here)
+
+1. **Commit state.** The notebooks and runners are on `new-experiments`. The A quick test ran on commit `0502b4d`; its output is `experiments/results/benchA_label_propagation.zip` (not committed yet).
+2. **New checkpoint.** Upload it as a Kaggle dataset and set `CKPT_ANYUP3D` in Cell 2 of each notebook. The file name becomes the row name (`anyup3d@<file stem>`), so give each checkpoint a distinct name.
+3. **A (`benchA_label_propagation.ipynb`).** Quick test done (below). Next: `MAX_CLIPS = None`, *Save & Run All*. When a session stops at `MAX_HOURS`, add that version's output as an input and run again: finished clips are skipped. Fix the JHMDB quick-test problem first if you want a quick test again (below).
+4. **B (`benchB_point_tracking.ipynb`).** Not run yet. First the quick test (`MAX_CLIPS = 2`, about 1½ h). Then the full set with `METHODS = []` (paper's number, S31), then the diagnosis below (S33).
+5. **C (`benchC_scannet_depth.ipynb`).** Not run yet. Needs the ScanNet clips first (section "Getting ScanNet").
+6. Send the zip of each run back to Claude with this file and T19–T21 as context.
+
+## Quick test of A (2026-12-23, Kaggle T4 x2, commit `0502b4d`, AnyUp3D step 3000)
+
+2 clips per dataset, 1.03 h in total, 16 tests passed. The run, saving, tables and zip all work.
+
+| 2 clips | none | bilinear | AnyUp 2D | AnyUp3D step 3000 |
+|---|---|---|---|---|
+| DAVIS J&F (blackswan, bike-packing) | **0.715** | 0.577 | 0.667 | 0.697 |
+| VIP mIoU (videos311, videos338) | 0.071 | 0.074 | 0.078 | **0.082** |
+| JHMDB PCK@0.1 | NaN | NaN | NaN | NaN |
+
+- **Not comparable with the paper** (2 clips). But note: on whole DAVIS clips every upsampling method is *below* no upsampling, while on T18's 12-frame clips they were above. Check this on the full set before drawing conclusions.
+- **JHMDB NaN:** the two first clips (`brush_hair`) never show joints 9, 10, 13, 14, and the official PCK gives NaN for a joint with no data. Same cause as in T18. The full set has no such joint (45.09 in T18). Fix for future quick tests: `MAX_CLIPS ≥ 5` for JHMDB, or take the quick-test clips from different actions.
+- **Time per clip:** DAVIS none 43–62 s, each upsampling method 205–310 s (≈ 4.3 s per frame); VIP none 29–51 s, upsampling 161–314 s; JHMDB none 3 s, upsampling 18–21 s. Consistent with the T18 estimate (≈ 8 h per upsampling method for all three sets).
+- **GPU peak:** 4.46 GiB (matching GPU), 6.63 GiB (AnyUp3D, DAVIS), as measured in T18.
 
 ## Where each benchmark stands
 
@@ -9,7 +33,7 @@ Written 2026-12-20, when P3 was paused. Read this first when coming back with An
 | Notebook | `experiments/benchA_label_propagation.ipynb` | `experiments/benchB_point_tracking.ipynb` | `experiments/benchC_scannet_depth.ipynb` |
 | Paper's number without AnyUp | **reproduced** on the full sets (54.36 / 45.09 / 18.90) | same tracks as the official code on 3 videos; full set not run (paper 46.3) | same depth as the official model on the demo video; no ScanNet data (paper 1.21) |
 | With AnyUp at 4× | better than no upsampling on a few clips; on JHMDB bilinear has the best score | clearly worse (one video) | runs; not scored |
-| Final notebook run? | no | no | no |
+| Final notebook run? | quick test done (2026-12-23) | no | no |
 
 ## When coming back: order of work
 

@@ -33,7 +33,7 @@ Task IDs are global (Monzir's sequence). T17 stays unused (D-062). Status: `todo
 | ID | Task | Status | File |
 |---|---|---|---|
 | T18 | Check notebook: all three pipelines in one run | done (ScanNet check skipped → S32) | `T18_new_benchmarks_check.md` |
-| T19 | Final notebook A: VideoMAE label propagation (DAVIS, JHMDB, VIP) | blocked: notebook written, waits for the new checkpoint | `T19_benchA_label_propagation.md` |
+| T19 | Final notebook A: VideoMAE label propagation (DAVIS, JHMDB, VIP) | blocked: quick test done (2026-12-23), waits for the new checkpoint | `T19_benchA_label_propagation.md` |
 | T20 | Final notebook B: CogVideoX-2B point tracking | blocked: notebook written, waits for the new checkpoint | `T20_benchB_point_tracking.md` |
 | T21 | Final notebook C: 4DS depth on ScanNet | blocked: notebook written, needs ScanNet and the new checkpoint | `T21_benchC_scannet_depth.md` |
 

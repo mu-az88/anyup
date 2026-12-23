@@ -5,7 +5,7 @@
 | Task ID | T19 |
 | Plan | P3 New Benchmarks (`plan.md`) |
 | Branch | `new-experiments` |
-| Status | blocked (waits for the new AnyUp3D checkpoint; quick test open) |
+| Status | blocked (waits for the new AnyUp3D checkpoint; quick test done) |
 | Depends on | T18 |
 | Blocks | — |
 
@@ -51,3 +51,5 @@ Open questions are in `next_steps.md`.
 ## Implementation Log
 
 - **2026-12-20:** notebook and runner written. **Not run.** Checked here: syntax, undefined names, and `results.py` in a real run. PyTorch is not installed on this machine, so the new tests have not run either. Default is the quick test (`MAX_CLIPS = 2`).
+- **2026-12-23:** quick test on Kaggle T4 x2 (commit `0502b4d`, step 3000, 2 clips per set, 1.03 h): runs end to end, 16 tests passed. DAVIS J&F none 0.715 / bilinear 0.577 / AnyUp 2D 0.667 / AnyUp3D 0.697; VIP mIoU 0.071 / 0.074 / 0.078 / 0.082; JHMDB NaN (joints 9, 10, 13, 14 never visible in the two `brush_hair` clips; known from T18, not a code error). GPU peak 4.46 / 6.63 GiB. Output: `experiments/results/benchA_label_propagation.zip`. Details and how to continue: `next_steps.md`. Paused here (Monzir).
+
