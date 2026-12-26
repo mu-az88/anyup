@@ -19,7 +19,7 @@ Train AnyUp3D with the crop-as-target scheme (AnyUp 2D's, D-045) at the settings
   - `anyup/data/training/crop_step.py` (new): the crop-as-target training step, moved out of the profiler. Covers crop sampling, `StudentStep`, checkpointing, the guide augmentation and the loss.
   - `training/train_crop.py` (new): the training loop as a script, launched with `torchrun` (DDP, one process per GPU). It also runs on 1 GPU or CPU.
   - `training/Train_3D_crop.ipynb` (new): Kaggle notebook. It handles setup, config, data check, a smoke test, the `torchrun` launch, and showing the monitor's results.
-  - `training/upload_inter4k_kaggle.ipynb` (new, Colab, run once): uploads Inter4K from Drive as a private Kaggle Dataset.
+  - `training/upload_inter4k_kaggle.ipynb` (moved to `training/data_prep/` on 2026-12-26, T23) (new, Colab, run once): uploads Inter4K from Drive as a private Kaggle Dataset.
   - `anyup/data/training/clip_dataset.py`: optional student-window choice and guide augmentation in the loader workers. The default behaviour stays unchanged, so `Train_3D_full.ipynb` is not affected.
   - `anyup/data/training/step_profiler.py`: imports the moved pieces from `crop_step.py`, so the step code is not duplicated.
   - Tests for all of the above.

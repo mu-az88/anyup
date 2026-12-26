@@ -1,6 +1,6 @@
 """T23: hyperparameter tuning, one factor at a time (OFAT), 3 rounds × up to 6 parallel Kaggle runs.
 
-Used by training/Train_3D_crop.ipynb (cell 2: RUN → config overrides) and experiments/t23_select_exp3.ipynb
+Used by training/Train_3D_crop.ipynb (cell 2: RUN → config overrides) and training/tuning/t23_select_exp3.ipynb
 (selection clips, round summary). The plan and every decision: docs/plan/P2_optimization/T23_hyperparameter_tuning.md.
 
 Each run changes one value from its round's baseline. R1's baseline is the CropTrainConfig default (T15 values +

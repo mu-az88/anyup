@@ -776,3 +776,19 @@ Entry format:
 - **Decision:** Monzir: the frozen V-JEPA teacher runs under its own fp16 autocast. T4 measurement (T22): fp16 0.20 s/pass vs bf16 1.11 s, and fp16 is closer to fp32 (cos 0.999997 vs 0.999879). The student keeps `amp = "bf16"`. `teacher_amp` config field (None = fp16 for V-JEPA; VideoMAE unchanged).
 - **Where:** `anyup/data/training/crop_step.py` (`VJEPATeacher`, `teacher_from_name`), `crop_train.py`, `crop_report.py`, `training/Train_3D_crop.ipynb` cell 2, `tests/test_crop_step.py`; T22 log.
 - **Affects:** P2 `plan.md` "Deferred: fp16 / bf16 … per-GPU training precision" (still deferred for the student; this covers only the frozen teacher, which has no gradients and needs no GradScaler). T23 Q3 (3000 steps now expected to fit 12 h, est. 6.5–7.5 h). D-076.
+
+## D-078 — Training folder layout; T23 run outputs in `results/T23/<run>/`
+
+- **Date:** 2026-12-26
+- **Branch:** `t22-vjepa-teacher`
+- **Decision:** downloaded tuning-run notebooks go to `results/T23/<run>/` and are committed (no checkpoints). The selection notebook moves to `training/tuning/t23_select_exp3.ipynb`; the Inter4K upload notebook to `training/data_prep/`. `training/train_crop.py`, `training/crop_report.py` and `training/Train_3D_crop.ipynb` keep their paths.
+- **Where:** `training/`, `results/T23/README.md`, `anyup/tuning.py` (docstring), `docs/plan/P2_optimization/T23_hyperparameter_tuning.md`, `T15_crop_training_notebook.md`.
+- **Affects:** D-076 (T23 file paths): only the selection notebook's path changes. Follows the `results/T14`, `results/T15` convention. Nothing in code reads these paths at run time (the selection notebook clones the repo and imports `anyup`).
+
+## D-079 — T23 closed after R1; provisional lr 4e-4; Exp 3 selection becomes T24
+
+- **Date:** 2026-12-26
+- **Branch:** `t22-vjepa-teacher`
+- **Decision:** Monzir closed T23 after round 1 (six 3000-step runs). Provisional picks from the training-side numbers only: lr 4e-4, `data_fps` 30, `lambda_sc` 0.1; lr 1e-4 rejected. The Exp 3 selection is deferred to T24 (S35); R2 / R3 not run (S36). `R1_WINNERS` stays `None` until T24.
+- **Where:** `docs/experiments/T23_r1_tuning_report.md`, `docs/plan/P2_optimization/T23_hyperparameter_tuning.md`, `T24_r1_exp3_selection.md`, P2 `plan.md` Task Index, `results/T23/`.
+- **Affects:** D-076 (T23 plan: 3 rounds, selection by Exp 3 J&F, T23 Q4): the picks are not yet made by Exp 3, as Q4 requires; T24 checks them. Training defaults in `crop_train.py` are unchanged.
