@@ -792,3 +792,11 @@ Entry format:
 - **Decision:** Monzir closed T23 after round 1 (six 3000-step runs). Provisional picks from the training-side numbers only: lr 4e-4, `data_fps` 30, `lambda_sc` 0.1; lr 1e-4 rejected. The Exp 3 selection is deferred to T24 (S35); R2 / R3 not run (S36). `R1_WINNERS` stays `None` until T24.
 - **Where:** `docs/experiments/T23_r1_tuning_report.md`, `docs/plan/P2_optimization/T23_hyperparameter_tuning.md`, `T24_r1_exp3_selection.md`, P2 `plan.md` Task Index, `results/T23/`.
 - **Affects:** D-076 (T23 plan: 3 rounds, selection by Exp 3 J&F, T23 Q4): the picks are not yet made by Exp 3, as Q4 requires; T24 checks them. Training defaults in `crop_train.py` are unchanged.
+
+## D-080 — Kaggle training runs are saved to Google Drive and resume from it
+
+- **Date:** 2026-12-28
+- **Branch:** `t25-drive-sync`
+- **Decision:** Monzir: `Train_3D_crop.ipynb` uploads the run folder with rclone (login in the Kaggle Secret `RCLONE_CONF`, scope `drive.file`) every 500 steps and at the end, and resumes automatically from the newest checkpoint on Drive if the training settings match. `RUN_TAG` starts a new folder. Reason: the `r1_fps15` outputs were lost when a browser session ended.
+- **Where:** `anyup/drive_sync.py`, `tests/test_drive_sync.py`, `training/Train_3D_crop.ipynb`; `docs/plan/P2_optimization/T25_drive_sync.md`.
+- **Affects:** D-037 (one folder per run: kept, now also on Drive under `anyup3d_kaggle/`). T15's manual resume (add the output as an input, set `RESUME`) still works but is no longer needed. T24 needs `r1_fps15` run again if it stays in the selection.
