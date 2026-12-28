@@ -144,13 +144,15 @@ def summarize_round(per_clip_jf: Dict[str, Dict[str, Dict]], baseline: str, nois
 
 def train_metrics(run_dir, step: Optional[int] = None) -> Dict[str, float]:
     """Guardrail numbers of one run from its output folder (missing files → missing keys):
-    report/report.json  val means of the checkpoint at `step` (default: the last one): rec, cos, tmp, motion, tgm_mag
+    report/report.json  val means of the checkpoint at `step` (default: the last one): rec, cos, tmp, tgm_mag;
+                        motion: median over the clips
     logs/steps.csv      s_step: mean seconds per step after step 20 (rank 0)
     train.log           peak_gib: highest 'peak GiB [...]' of any GPU"""
     import csv
     import json
     import re
     from pathlib import Path
+    from statistics import median
     run_dir, out = Path(run_dir), {}
     rep = run_dir / "report" / "report.json"
     if rep.exists():
@@ -159,8 +161,8 @@ def train_metrics(run_dir, step: Optional[int] = None) -> Dict[str, float]:
         key = str(step if step is not None else (steps[-1] if steps else ""))
         for m in ("rec", "cos", "tmp", "motion", "tgm_mag"):
             v = [r[m] for r in val.get(key, []) if r.get(m) is not None]
-            if v:
-                out[m] = sum(v) / len(v)
+            if v:       # motion is a per-clip ratio: one static clip explodes its mean (T23 log), so the median (T24 Q2)
+                out[m] = median(v) if m == "motion" else sum(v) / len(v)
     st = run_dir / "logs" / "steps.csv"
     if st.exists():
         with open(st) as f:
@@ -173,3 +175,22 @@ def train_metrics(run_dir, step: Optional[int] = None) -> Dict[str, float]:
         if peaks:
             out["peak_gib"] = max(peaks)
     return out
+
+
+def check_store(out_dir, settings: Dict) -> None:
+    """Resumed results must come from the same settings: writes <out_dir>/settings.json the first time, later raises
+    if any value differs (else clips scored in two different ways would be averaged together)."""
+    import json
+    from pathlib import Path
+    path, new = Path(out_dir) / "settings.json", json.loads(json.dumps(settings))
+    if path.exists():
+        old = json.loads(path.read_text())
+        diff = {k: (old.get(k), new.get(k)) for k in sorted(set(old) | set(new)) if old.get(k) != new.get(k)}
+        if diff:
+            raise ValueError(f"[store] {out_dir} holds results of other settings (saved, now): {diff}. Restore them, "
+                             "or use another OUT_DIR")
+        return
+    if any(Path(out_dir).glob("per_clip/*/*.json")):
+        raise ValueError(f"[store] {out_dir} has results but no settings.json: cannot tell how they were made")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(new, indent=1))

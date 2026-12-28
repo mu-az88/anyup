@@ -95,3 +95,23 @@ def test_train_metrics_reads_report_steps_and_log(tmp_path):
     assert tuning.train_metrics(tmp_path, 1500)["rec"] == pytest.approx(.10)
     assert m["s_step"] == pytest.approx(9.0) and m["peak_gib"] == pytest.approx(10.2)
     assert tuning.train_metrics(tmp_path / "missing") == {}
+
+
+def test_train_metrics_motion_is_robust_to_a_static_clip(tmp_path):
+    import json
+    (tmp_path / "report").mkdir()
+    rows = [dict(rec=.1, motion=m) for m in (.3, .4, 33670.)]
+    (tmp_path / "report" / "report.json").write_text(json.dumps({"eval": {"val": {"3000": rows}}}))
+    assert tuning.train_metrics(tmp_path, 3000)["motion"] == pytest.approx(.4)
+
+
+def test_check_store_refuses_other_settings(tmp_path):
+    s = dict(FACTOR=4, sha={"r1_base": "ab"}, CLIPS=("a", "b"))
+    tuning.check_store(tmp_path, s)
+    tuning.check_store(tmp_path, s)                                         # resumed: same settings
+    with pytest.raises(ValueError, match="FACTOR"):
+        tuning.check_store(tmp_path, dict(s, FACTOR=2))
+    (tmp_path / "x" / "per_clip" / "r1_base").mkdir(parents=True)
+    (tmp_path / "x" / "per_clip" / "r1_base" / "a.json").write_text("{}")
+    with pytest.raises(ValueError, match="no settings.json"):
+        tuning.check_store(tmp_path / "x", s)

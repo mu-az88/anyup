@@ -800,3 +800,11 @@ Entry format:
 - **Decision:** Monzir: `Train_3D_crop.ipynb` uploads the run folder with rclone (login in the Kaggle Secret `RCLONE_CONF`, scope `drive.file`) every 500 steps and at the end, and resumes automatically from the newest checkpoint on Drive if the training settings match. `RUN_TAG` starts a new folder. Reason: the `r1_fps15` outputs were lost when a browser session ended.
 - **Where:** `anyup/drive_sync.py`, `tests/test_drive_sync.py`, `training/Train_3D_crop.ipynb`; `docs/plan/P2_optimization/T25_drive_sync.md`.
 - **Affects:** D-037 (one folder per run: kept, now also on Drive under `anyup3d_kaggle/`). T15's manual resume (add the output as an input, set `RESUME`) still works but is no longer needed. T24 needs `r1_fps15` run again if it stays in the selection.
+
+## D-081 — T24: all six R1 runs on Exp 3, inputs and results through private Drive; motion = median
+
+- **Date:** 2026-12-28
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: score all 6 R1 runs on 20 DAVIS train clips; Exp 3 decides the winner (gain above the noise floor, more clips better than worse). The runs reach Kaggle through the private Drive folder, not a public one, and per-clip results are saved there so a session can resume. The round summary's `motion` is the median over clips, because one static clip explodes the mean.
+- **Where:** `training/tuning/t23_select_exp3.ipynb`, `anyup/tuning.py`, `anyup/drive_sync.py`; `docs/plan/P2_optimization/T24_r1_exp3_selection.md`.
+- **Affects:** D-079 (T24's open questions answered). D-080 (Drive also carries the selection's inputs and results). `motion` values quoted in the T23 report are means and are not comparable with the new column.

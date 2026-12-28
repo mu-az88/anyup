@@ -103,8 +103,9 @@ class DriveSync:
                 raise RuntimeError(f"[drive] {args[0]} on {self.remote} failed: {r.stderr.strip()[-800:]}")
         print(f"[drive] OK: {self.remote} can be written and read")
 
-    def pull(self, out_dir) -> bool:
-        """Drive's <run> folder -> out_dir; False if Drive has none. Newer local files are kept (cell run twice)."""
+    def pull(self, out_dir, include: Sequence[str] = ()) -> bool:
+        """Drive's <run> folder -> out_dir; False if Drive has none. Newer local files are kept (cell run twice).
+        include: only these files (rclone patterns), e.g. one checkpoint instead of all of them."""
         out_dir = Path(out_dir)
         src = f"{self.remote}/{out_dir.name}"
         r = self._run("lsf", src, timeout=180)
@@ -112,19 +113,19 @@ class DriveSync:
             return False
         if r.returncode:        # any other error must not look like "new run": that would restart from step 0
             raise RuntimeError(f"[drive] cannot list {src}: {r.stderr.strip()[-800:]}")
-        r = self._run("copy", src, str(out_dir), "--update")
+        r = self._run("copy", src, str(out_dir), "--update", *(x for i in include for x in ("--include", i)))
         if r.returncode:
             raise RuntimeError(f"[drive] download of {src} failed: {r.stderr.strip()[-800:]}")
         print(f"[drive] downloaded {src} -> {out_dir}")
         return True
 
-    def push(self, out_dir) -> bool:
+    def push(self, out_dir, timeout=PUSH_TIMEOUT_S) -> bool:
         """out_dir -> Drive (new and changed files). Never raises: a network error must not stop the training."""
         out_dir, t0 = Path(out_dir), time.time()
         try:
             r = self._run("copy", str(out_dir), f"{self.remote}/{out_dir.name}",
                           "--local-no-check-updated",               # logs grow while they are being uploaded
-                          *(x for e in EXCLUDE for x in ("--exclude", e)))
+                          *(x for e in EXCLUDE for x in ("--exclude", e)), timeout=timeout)
             err = r.stderr.strip()[-800:] if r.returncode else None
         except Exception as e:                                      # noqa: BLE001 — timeout, missing binary
             err = f"{type(e).__name__}: {e}"

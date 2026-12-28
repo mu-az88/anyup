@@ -66,6 +66,15 @@ def test_pull_keeps_newer_local_files(tmp_path, drive):
 
 
 @needs_rclone
+def test_pull_include_takes_only_the_named_files(tmp_path, drive):
+    out = _run_folder(tmp_path)
+    drive.push(out)
+    shutil.rmtree(out)
+    assert drive.pull(out, include=["logs/steps.csv", "train.log"])
+    assert sorted(p.name for p in out.rglob("*") if p.is_file()) == ["steps.csv", "train.log"]
+
+
+@needs_rclone
 def test_pull_error_is_not_taken_for_a_new_run(tmp_path):
     with pytest.raises(RuntimeError, match="cannot list"):
         ds.DriveSync("nosuchremote:x", _rclone(), str(tmp_path / "none.conf")).pull(tmp_path / "r1_x")
