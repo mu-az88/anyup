@@ -5,7 +5,7 @@
 | Task ID | T24 |
 | Plan | P2 Optimization (`plan.md`), follow-up of T23 |
 | Branch | `t24-exp3-selection` (from `t25-drive-sync`: uses its Drive module) |
-| Status | in progress (Kaggle run left) |
+| Status | in progress (R1 and step 0 scored; R2 decision left) |
 | Depends on | T23 (six R1 runs, 3000 steps; their Kaggle outputs must still exist) |
 | Blocks | `R1_WINNERS`, R2 / R3, the long run |
 
@@ -36,7 +36,7 @@ _(Changed 2026-12-28: was "no new code, add the six notebook outputs as inputs".
 ## Steps
 
 1. Answer Q1–Q4. _(done)_
-2. Run the selection notebook; save it and `round_summary.csv` / `.json` to `results/T23/select_r1/`.
+2. Run the selection notebook; save it and `round_summary.csv` / `.json` to `results/T23/r1/exp3_select/`.
 3. Compare the round table with the T23 report; record the winners with Monzir's decision; set `R1_WINNERS`.
 4. Decide R2 / R3 or the long run.
 
@@ -47,7 +47,7 @@ _(Changed 2026-12-28: was "no new code, add the six notebook outputs as inputs".
 
 ## Done When
 
-- The round table is saved in `results/T23/select_r1/`, the R1 winners are recorded with Monzir's decision, `R1_WINNERS` is set, and S35 is closed.
+- The round table is saved in `results/T23/r1/exp3_select/`, the R1 winners are recorded with Monzir's decision, `R1_WINNERS` is set, and S35 is closed.
 
 ## Implementation Log
 
@@ -56,10 +56,18 @@ _(Changed 2026-12-28: was "no new code, add the six notebook outputs as inputs".
 - 2026-12-28 — Code (`anyup/drive_sync.py`: `pull(include=)`, `push(timeout=)`; `anyup/tuning.py`: motion median, `check_store`; the notebook's cells 0–5). Local tests: `test_tuning.py` + `test_drive_sync.py` 20 passed.
 - 2026-12-28 — The five other runs uploaded to Drive (30 files, checksums match). Notebook cell 2 run locally against the real Drive: 6 checkpoints found. Cells 3 (store) / 4 / 5 with fake random scores: stopped after 1 clip (9 scores), local folder deleted, pulled, only the other 171 of 180 scored, summary table written. The GPU part was not run locally.
 - 2026-12-28 — Seen in that check: with purely random scores, 2 of 4 runs still got `win = True`. The rule (dJF above one base-vs-seed2 difference, more clips better than worse) is easy to pass by luck, so read `wilcoxon_p` next to `win`. Rule not changed (Monzir's decision).
-- 2026-12-29 — **Kaggle run done:** 180 / 180 scores (9 methods × 20 clips; ≈ 1 h per checkpoint), on Drive `anyup3d_kaggle/t23_select_r1/` and `results/T23/r1/t23_select_r1.zip`. Mean J&F: anyup2d 0.7721, sc1 0.7678, fps15 0.7650, lr1e-4 0.7599, lr4e-4 0.7597, base 0.7585, seed2 0.7578, native 0.7140, bilinear 0.7130.
+- 2026-12-29 — **Kaggle run done:** 180 / 180 scores (9 methods × 20 clips; ≈ 1 h per checkpoint), on Drive `anyup3d_kaggle/t23_select_r1/` and `results/T23/r1/exp3_select/`. Mean J&F: anyup2d 0.7721, sc1 0.7678, fps15 0.7650, lr1e-4 0.7599, lr4e-4 0.7597, base 0.7585, seed2 0.7578, native 0.7140, bilinear 0.7130.
   - vs base (Δ, better/worse, Wilcoxon p): sc1 +0.0093, 15/5, 0.048; fps15 +0.0065, 14/6, 0.083; lr1e-4 +0.0014, 9/11, 0.87; lr4e-4 +0.0012, 10/10, 0.84. Noise floor (base vs seed2) 0.0007. The T23 rule marks sc1 and fps15 as wins. Not corrected for 4 comparisons; against the mean of base and seed2, sc1 gives p 0.053 and fps15 0.133.
   - vs AnyUp 2D: no run is ahead on the mean (sc1 −0.0043, 10/10, p 1.0; base −0.0136, 7/13, p 0.15). None of the differences is significant. All six runs beat bilinear (p ≤ 0.012).
   - T23's provisional lr 4e-4 is not confirmed. Winners not set yet (Monzir decides).
 - 2026-12-29 — Monzir: `lambda_sc` 1.0 is the R1 winner → `R1_WINNERS = {"lambda_sc": 1.0}` (D-082). `r2_base` is then `r1_sc1`'s config exactly (tested), so that run is reused.
 - 2026-12-29 — **Step-0 test prepared.** `crop_train.save_init_checkpoint`; the checkpoint is on Drive (`anyup3d_kaggle/step0/`, SHA-256 `5409acd5…5fa69`). On one frame it equals AnyUp 2D (tested, atol 1e-4), and Exp 3's AnyUp 2D uses the same `anyup_paper.pth`, so any gap in Exp 3 comes from the multi-frame path. Notebook: `EXTRA = {"step0": 0}` (20 new scores, the 180 finished ones are kept), last lines compare step0 with AnyUp 2D and every run with step0. `check_store` accepts added runs, refuses a changed checkpoint. Tests: `test_tuning.py` + `test_drive_sync.py` 23 passed, `test_crop_train.py` 9 passed.
 - 2026-12-29 — Notebook checked locally on the real Drive results with fake step-0 scores: 20 new scores, 180 kept, table and step-0 comparison printed. Fixed there: the comparison crashed when two methods tie on every clip (p = None).
+- 2026-12-29 — `results/T23/` organized by round (D-083): `r1/<run>/`, `r1/exp3_select/` (first scoring), `r1/exp3_step0/` (step-0 run goes here). Files only renamed / moved, checksums unchanged. Zips ignored by git.
+- 2026-12-29 — R1 zips unpacked into their run folders and deleted (Monzir); only the step-3000 checkpoints kept (SHA-256 equal to Drive), every other file checked against the zip by CRC. `results/T23/` ≈ 1.2 GB → 124 MB.
+- 2026-12-29 — Step-0 notebook downloaded to `r1/exp3_step0/`, but it is **not finished**: cells 1–2 ran (7 checkpoints found, earlier results found), cells 3–4 have no output, and Drive has no `step0` scores. Still to run.
+- 2026-12-29 — **Step-0 run done** (second Kaggle session, 20 / 20 clips; the unfinished notebook in `r1/exp3_step0/` was replaced by the finished one, scores added there; the 180 earlier scores are unchanged). Step 0 J&F **0.7695** (AnyUp 2D 0.7721, sc1 0.7678, base 0.7585).
+  - step 0 vs AnyUp 2D: −0.0025, 14 better / 6 worse, p 0.65, 95 % CI [−0.023, +0.016] (bootstrap over clips). The mean hides large losses on kid-football −0.093, drone −0.087, tuk-tuk −0.084, dogs-scale −0.071, koala −0.034.
+  - Trained runs vs step 0: all six are lower on the mean (−0.0017 sc1 … −0.0118 seed2), none significant (p ≥ 0.14). Mean of the six: −0.0081, 5 / 15, p 0.15, CI [−0.021, +0.006].
+  - Reading: 3000 steps of training show no gain in Exp 3 and may cost a little. A loss cannot be claimed: 20 clips do not resolve differences below ≈ 0.015–0.02. Next (proposed): R2, temporal loss first.
+- 2026-12-29 — Monzir: prepare R2 with `r2_lt0` and `r2_tgm` (D-084). `R2_TGM_LAMBDAS` set; `Train_3D_crop.ipynb`: `RUN = "r2_lt0"` (second copy: `"r2_tgm"`), `REPO_BRANCH = "t24-exp3-selection"`. Checks (CPU): the notebook's test list passes (81 tests); both configs trained 4 tiny steps through the notebook's cell 2 / 6 code with a stop, wipe and resume at step 2; logged λs 0 / 0 and 0.1 / 0.091 after warm-up, weights finite. Not measured: `r2_tgm`'s GPU memory (est. +30 MB on 9.97 GiB allocated; the smoke test stops above 13 GiB). Left: the two Kaggle runs, then the selection notebook for round r2.

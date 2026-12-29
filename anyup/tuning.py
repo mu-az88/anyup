@@ -28,8 +28,9 @@ R1: Dict[str, Dict] = {
 # Monzir's decision after Exp 3 on 20 DAVIS train clips (T24, D-082): lambda_sc 1.0 has the highest J&F of the six runs.
 # So r2_base = r1_sc1's config exactly: reuse that run, do not train it again. None = R2 cannot start yet.
 R1_WINNERS: Optional[Dict] = {"lambda_sc": 1.0}
-# r2_tgm's two lambdas, from calibrate_tgm() on r1_base (T08 Design 6). None = r2_tgm cannot start yet.
-R2_TGM_LAMBDAS: Optional[Dict] = None
+# r2_tgm's two lambdas: calibrate_tgm(0.3234, 0.0743, 0.2, 0.4094), r1_base at step 3000 (T08 Design 6; D-084).
+# None = r2_tgm cannot start.
+R2_TGM_LAMBDAS: Optional[Dict] = {"lambda_temporal": 0.100, "lambda_tgm_mag": 0.091}
 
 R2_CHANGES: Dict[str, Dict] = {                    # each on top of R1_WINNERS
     "r2_base":  {},

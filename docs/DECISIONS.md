@@ -816,3 +816,19 @@ Entry format:
 - **Decision:** Monzir: `lambda_sc` 1.0 (`r1_sc1`) is the R1 winner, as the highest Exp 3 J&F of the six runs (0.7678; base 0.7585, AnyUp 2D 0.7721; 20 DAVIS train clips). Uncorrected p 0.048 vs base, so the evidence is weak. lr stays 2e-4, `data_fps` 30. AnyUp3D at step 0 is scored on the same clips first; its result decides which R2 runs matter.
 - **Where:** `anyup/tuning.py` (`R1_WINNERS`, `check_store`), `anyup/data/training/crop_train.py` (`save_init_checkpoint`), `training/tuning/t23_select_exp3.ipynb`, T24.
 - **Affects:** D-079 (provisional lr 4e-4 and `lambda_sc` 0.1 are replaced; closes S35). S36 (R2 not run): R2 is planned again after the step-0 result. `r2_base` needs no training (= `r1_sc1`).
+
+## D-083 — `results/T23/` organized by round
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir moved the R1 runs into `results/T23/r1/<run>/` and asked for the folder to be organized. Exp 3 scoring sessions get their own folders next to the runs (`r1/exp3_select/`, `r1/exp3_step0/`); R2 will use `r2/`. Kaggle zips are unpacked into the run folder and deleted; only the step-3000 checkpoint is kept, locally (`*.zip`, `*.pth` ignored by git).
+- **Where:** `results/T23/`, `.gitignore`, `docs/experiments/T23_r1_tuning_report.md`, T24.
+- **Affects:** D-078 (`results/T23/<run>/` becomes `results/T23/<round>/<run>/`). Other `results/` folders are unchanged.
+
+## D-084 — R2 starts with two runs: `r2_lt0` and `r2_tgm`
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: after the step-0 result (0.7695 J&F, above all six R1 runs, no difference significant), run `r2_lt0` (temporal loss off) and `r2_tgm` (A′ added) on top of `lambda_sc` 1.0. `R2_TGM_LAMBDAS` = λ_temporal 0.100, λ_tgm_mag 0.091 (`calibrate_tgm` on `r1_base`, step 3000). They are compared with `r1_sc1` (= `r2_base`) and step 0. The other R2 runs and the long run wait for this result.
+- **Where:** `anyup/tuning.py`, `tests/test_tuning.py`, `training/Train_3D_crop.ipynb` (`RUN`, `REPO_BRANCH`), T24.
+- **Affects:** S36 (R2 partly run now). D-082 (its step-0 test is done). The λs were calibrated at `lambda_sc` 0.1; `r1_sc1`'s last validation temporal term is almost the same (0.0744 vs 0.0743).

@@ -1,7 +1,7 @@
 # T23 — Tuning Report: Round 1 Results, Findings, and the Way Forward
 
 **Updated:** 2026-12-26 · **Branch:** `main` · **Task:** `docs/plan/P2_optimization/T23_hyperparameter_tuning.md` (closed after R1, D-079)
-**Run notebooks:** `results/T23/<run>/<run>.ipynb` · **Next task:** T24 (`T24_r1_exp3_selection.md`)
+**Run notebooks:** `results/T23/r1/<run>/<run>.ipynb` · **Next task:** T24 (`T24_r1_exp3_selection.md`)
 
 ## 1. Current situation
 

@@ -38,6 +38,7 @@ def test_r2_waits_for_r1_winners(monkeypatch):
     assert tuning.run_overrides("r2_base") == {"lr": 1e-4}
     assert tuning.run_overrides("r2_lt2x", base) == {"lr": 1e-4, "lambda_temporal": pytest.approx(0.4)}
     assert tuning.run_overrides("r2_lt0") == {"lr": 1e-4, "lambda_temporal": 0.0}
+    monkeypatch.setattr(tuning, "R2_TGM_LAMBDAS", None)
     with pytest.raises(ValueError, match="R2_TGM_LAMBDAS"):
         tuning.run_overrides("r2_tgm")
     monkeypatch.setattr(tuning, "R2_TGM_LAMBDAS", {"lambda_temporal": 0.1, "lambda_tgm_mag": 0.3})
@@ -125,6 +126,17 @@ def test_check_store_accepts_a_new_run_but_not_a_changed_checkpoint(tmp_path):
         tuning.check_store(tmp_path, dict(FACTOR=4, sha256={"r1_base": "ab", "step0": "xx"}))
     with pytest.raises(ValueError, match="FACTOR"):
         tuning.check_store(tmp_path, dict(FACTOR=2, sha256={"r1_base": "ab"}))
+
+
+def test_r2_runs_as_started():
+    """The two R2 runs of D-084, each on top of the R1 winner; r2_tgm's lambdas are r1_base's calibration."""
+    base = CropTrainConfig()
+    diff = lambda n: {k: v[1] for k, v in tuning.config_diff(
+        tuning.apply_overrides(base, tuning.run_overrides(n, base)), base).items()}
+    assert diff("r2_lt0") == {"lambda_sc": 1.0, "lambda_temporal": 0.0}
+    assert diff("r2_tgm") == {"lambda_sc": 1.0, "lambda_temporal": 0.1, "lambda_tgm_mag": 0.091}
+    cal = tuning.calibrate_tgm(val_total=0.3234, val_temporal=0.0743, lambda_temporal=0.2, tgm_mag_raw=0.4094)
+    assert tuning.R2_TGM_LAMBDAS == {k: pytest.approx(v, abs=5e-4) for k, v in cal.items()}
 
 
 def test_r2_base_is_r1_sc1():
