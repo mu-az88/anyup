@@ -30,6 +30,7 @@ def test_unknown_key_and_run_are_refused():
 
 
 def test_r2_waits_for_r1_winners(monkeypatch):
+    monkeypatch.setattr(tuning, "R1_WINNERS", None)
     with pytest.raises(ValueError, match="R1_WINNERS"):
         tuning.run_overrides("r2_base")
     monkeypatch.setattr(tuning, "R1_WINNERS", {"lr": 1e-4})
@@ -106,7 +107,7 @@ def test_train_metrics_motion_is_robust_to_a_static_clip(tmp_path):
 
 
 def test_check_store_refuses_other_settings(tmp_path):
-    s = dict(FACTOR=4, sha={"r1_base": "ab"}, CLIPS=("a", "b"))
+    s = dict(FACTOR=4, sha256={"r1_base": "ab"}, CLIPS=("a", "b"))
     tuning.check_store(tmp_path, s)
     tuning.check_store(tmp_path, s)                                         # resumed: same settings
     with pytest.raises(ValueError, match="FACTOR"):
@@ -115,3 +116,37 @@ def test_check_store_refuses_other_settings(tmp_path):
     (tmp_path / "x" / "per_clip" / "r1_base" / "a.json").write_text("{}")
     with pytest.raises(ValueError, match="no settings.json"):
         tuning.check_store(tmp_path / "x", s)
+
+
+def test_check_store_accepts_a_new_run_but_not_a_changed_checkpoint(tmp_path):
+    tuning.check_store(tmp_path, dict(FACTOR=4, sha256={"r1_base": "ab"}))
+    tuning.check_store(tmp_path, dict(FACTOR=4, sha256={"r1_base": "ab", "step0": "cd"}))      # T24: step 0 added later
+    with pytest.raises(ValueError, match="step0"):                          # remembered from the second session
+        tuning.check_store(tmp_path, dict(FACTOR=4, sha256={"r1_base": "ab", "step0": "xx"}))
+    with pytest.raises(ValueError, match="FACTOR"):
+        tuning.check_store(tmp_path, dict(FACTOR=2, sha256={"r1_base": "ab"}))
+
+
+def test_r2_base_is_r1_sc1():
+    """T24: R2's baseline is an R1 run that exists already, so it is not trained again."""
+    base = CropTrainConfig()
+    a, b = (tuning.apply_overrides(base, tuning.run_overrides(n, base)) for n in ("r2_base", "r1_sc1"))
+    assert tuning.config_diff(a, b) == {}
+
+
+def test_step0_checkpoint_loads_in_exp3_and_equals_anyup2d_on_one_frame(tmp_path):
+    import torch
+    from anyup.data.training.crop_train import save_init_checkpoint
+    from anyup.model_2d import AnyUp2D
+    from anyup.upsamplers import UpsamplerLoader
+    p = save_init_checkpoint(tmp_path / "anyup3d_step0.pth")
+    up = UpsamplerLoader.load("anyup3d", device="cpu", ckpt_path=str(p))
+    assert up.ckpt_step == 0
+    torch.manual_seed(0)
+    guide, feats = torch.randn(1, 3, 64, 64), torch.randn(1, 32, 8, 8)
+    m2 = AnyUp2D()
+    m2.load_state_dict(torch.load("weights/anyup_paper.pth", map_location="cpu", weights_only=True))
+    with torch.no_grad():
+        out3 = up._upsample_images(feats, guide, (16, 16))
+        out2 = m2.eval()(guide, feats, output_size=(16, 16))
+    assert torch.allclose(out3.float(), out2, atol=1e-4)                    # (1, 32, 16, 16)

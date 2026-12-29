@@ -26,6 +26,8 @@ Score the six T23 R1 checkpoints on Exp 3 (V-JEPA 2.1 480p → 120×216, 20 DAVI
 | 2 | Fix the report's `motion` metric first (`crop_report.py:183`, mean of per-clip ratios explodes on a static clip)? (a) ratio of sums; (b) median; (c) leave it | **(b)** median over clips, in the round summary only (`tuning.train_metrics`); reports already written keep their mean |
 | 3 | If the Exp 3 ranking disagrees with the training-side one, which wins? (T23 Q4 says Exp 3) | **Exp 3**; a run wins only above the noise floor and with more clips better than worse, else the baseline value stays |
 | 4 | How do the runs get to Kaggle? | Private Drive with rclone (T25's secret), not a public folder; each clip's result is saved to Drive too |
+| 5 | R1 winner? | **`lambda_sc` 1.0** (highest J&F of the six; Monzir, 2026-12-29). lr stays 2e-4, `data_fps` 30 |
+| 6 | Next? | Step-0 test (AnyUp3D before training) on the same clips, then R2 |
 
 ## Design
 
@@ -54,3 +56,10 @@ _(Changed 2026-12-28: was "no new code, add the six notebook outputs as inputs".
 - 2026-12-28 — Code (`anyup/drive_sync.py`: `pull(include=)`, `push(timeout=)`; `anyup/tuning.py`: motion median, `check_store`; the notebook's cells 0–5). Local tests: `test_tuning.py` + `test_drive_sync.py` 20 passed.
 - 2026-12-28 — The five other runs uploaded to Drive (30 files, checksums match). Notebook cell 2 run locally against the real Drive: 6 checkpoints found. Cells 3 (store) / 4 / 5 with fake random scores: stopped after 1 clip (9 scores), local folder deleted, pulled, only the other 171 of 180 scored, summary table written. The GPU part was not run locally.
 - 2026-12-28 — Seen in that check: with purely random scores, 2 of 4 runs still got `win = True`. The rule (dJF above one base-vs-seed2 difference, more clips better than worse) is easy to pass by luck, so read `wilcoxon_p` next to `win`. Rule not changed (Monzir's decision).
+- 2026-12-29 — **Kaggle run done:** 180 / 180 scores (9 methods × 20 clips; ≈ 1 h per checkpoint), on Drive `anyup3d_kaggle/t23_select_r1/` and `results/T23/r1/t23_select_r1.zip`. Mean J&F: anyup2d 0.7721, sc1 0.7678, fps15 0.7650, lr1e-4 0.7599, lr4e-4 0.7597, base 0.7585, seed2 0.7578, native 0.7140, bilinear 0.7130.
+  - vs base (Δ, better/worse, Wilcoxon p): sc1 +0.0093, 15/5, 0.048; fps15 +0.0065, 14/6, 0.083; lr1e-4 +0.0014, 9/11, 0.87; lr4e-4 +0.0012, 10/10, 0.84. Noise floor (base vs seed2) 0.0007. The T23 rule marks sc1 and fps15 as wins. Not corrected for 4 comparisons; against the mean of base and seed2, sc1 gives p 0.053 and fps15 0.133.
+  - vs AnyUp 2D: no run is ahead on the mean (sc1 −0.0043, 10/10, p 1.0; base −0.0136, 7/13, p 0.15). None of the differences is significant. All six runs beat bilinear (p ≤ 0.012).
+  - T23's provisional lr 4e-4 is not confirmed. Winners not set yet (Monzir decides).
+- 2026-12-29 — Monzir: `lambda_sc` 1.0 is the R1 winner → `R1_WINNERS = {"lambda_sc": 1.0}` (D-082). `r2_base` is then `r1_sc1`'s config exactly (tested), so that run is reused.
+- 2026-12-29 — **Step-0 test prepared.** `crop_train.save_init_checkpoint`; the checkpoint is on Drive (`anyup3d_kaggle/step0/`, SHA-256 `5409acd5…5fa69`). On one frame it equals AnyUp 2D (tested, atol 1e-4), and Exp 3's AnyUp 2D uses the same `anyup_paper.pth`, so any gap in Exp 3 comes from the multi-frame path. Notebook: `EXTRA = {"step0": 0}` (20 new scores, the 180 finished ones are kept), last lines compare step0 with AnyUp 2D and every run with step0. `check_store` accepts added runs, refuses a changed checkpoint. Tests: `test_tuning.py` + `test_drive_sync.py` 23 passed, `test_crop_train.py` 9 passed.
+- 2026-12-29 — Notebook checked locally on the real Drive results with fake step-0 scores: 20 new scores, 180 kept, table and step-0 comparison printed. Fixed there: the comparison crashed when two methods tie on every clip (p = None).

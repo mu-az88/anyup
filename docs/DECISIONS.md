@@ -808,3 +808,11 @@ Entry format:
 - **Decision:** Monzir: score all 6 R1 runs on 20 DAVIS train clips; Exp 3 decides the winner (gain above the noise floor, more clips better than worse). The runs reach Kaggle through the private Drive folder, not a public one, and per-clip results are saved there so a session can resume. The round summary's `motion` is the median over clips, because one static clip explodes the mean.
 - **Where:** `training/tuning/t23_select_exp3.ipynb`, `anyup/tuning.py`, `anyup/drive_sync.py`; `docs/plan/P2_optimization/T24_r1_exp3_selection.md`.
 - **Affects:** D-079 (T24's open questions answered). D-080 (Drive also carries the selection's inputs and results). `motion` values quoted in the T23 report are means and are not comparable with the new column.
+
+## D-082 — R1 winner: `lambda_sc` 1.0; step-0 test before R2
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: `lambda_sc` 1.0 (`r1_sc1`) is the R1 winner, as the highest Exp 3 J&F of the six runs (0.7678; base 0.7585, AnyUp 2D 0.7721; 20 DAVIS train clips). Uncorrected p 0.048 vs base, so the evidence is weak. lr stays 2e-4, `data_fps` 30. AnyUp3D at step 0 is scored on the same clips first; its result decides which R2 runs matter.
+- **Where:** `anyup/tuning.py` (`R1_WINNERS`, `check_store`), `anyup/data/training/crop_train.py` (`save_init_checkpoint`), `training/tuning/t23_select_exp3.ipynb`, T24.
+- **Affects:** D-079 (provisional lr 4e-4 and `lambda_sc` 0.1 are replaced; closes S35). S36 (R2 not run): R2 is planned again after the step-0 result. `r2_base` needs no training (= `r1_sc1`).

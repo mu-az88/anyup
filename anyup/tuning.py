@@ -25,8 +25,9 @@ R1: Dict[str, Dict] = {
     "r1_sc1":    {"lambda_sc": 1.0},               # v2 B3: sc is ≈ 0.1 % of the loss at 0.1
 }
 
-# Filled in after R1 (Monzir's decision, logged in T23 + a D-entry). None = R2 cannot start yet.
-R1_WINNERS: Optional[Dict] = None
+# Monzir's decision after Exp 3 on 20 DAVIS train clips (T24, D-082): lambda_sc 1.0 has the highest J&F of the six runs.
+# So r2_base = r1_sc1's config exactly: reuse that run, do not train it again. None = R2 cannot start yet.
+R1_WINNERS: Optional[Dict] = {"lambda_sc": 1.0}
 # r2_tgm's two lambdas, from calibrate_tgm() on r1_base (T08 Design 6). None = r2_tgm cannot start yet.
 R2_TGM_LAMBDAS: Optional[Dict] = None
 
@@ -185,10 +186,18 @@ def check_store(out_dir, settings: Dict) -> None:
     path, new = Path(out_dir) / "settings.json", json.loads(json.dumps(settings))
     if path.exists():
         old = json.loads(path.read_text())
+        # checkpoints: a run added later is fine, a run whose file changed is not
+        both = {**old.get("sha256", {}), **new.get("sha256", {})}
+        changed = {k: v for k, v in old.get("sha256", {}).items() if both[k] != v}
+        if changed:
+            raise ValueError(f"[store] {out_dir}: the checkpoints of {sorted(changed)} are not the ones already scored")
+        added, old["sha256"], new["sha256"] = set(both) != set(old.get("sha256", {})), both, both
         diff = {k: (old.get(k), new.get(k)) for k in sorted(set(old) | set(new)) if old.get(k) != new.get(k)}
         if diff:
             raise ValueError(f"[store] {out_dir} holds results of other settings (saved, now): {diff}. Restore them, "
                              "or use another OUT_DIR")
+        if added:
+            path.write_text(json.dumps(new, indent=1))
         return
     if any(Path(out_dir).glob("per_clip/*/*.json")):
         raise ValueError(f"[store] {out_dir} has results but no settings.json: cannot tell how they were made")
