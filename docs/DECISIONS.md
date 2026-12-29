@@ -832,3 +832,11 @@ Entry format:
 - **Decision:** Monzir: after the step-0 result (0.7695 J&F, above all six R1 runs, no difference significant), run `r2_lt0` (temporal loss off) and `r2_tgm` (A′ added) on top of `lambda_sc` 1.0. `R2_TGM_LAMBDAS` = λ_temporal 0.100, λ_tgm_mag 0.091 (`calibrate_tgm` on `r1_base`, step 3000). They are compared with `r1_sc1` (= `r2_base`) and step 0. The other R2 runs and the long run wait for this result.
 - **Where:** `anyup/tuning.py`, `tests/test_tuning.py`, `training/Train_3D_crop.ipynb` (`RUN`, `REPO_BRANCH`), T24.
 - **Affects:** S36 (R2 partly run now). D-082 (its step-0 test is done). The λs were calibrated at `lambda_sc` 0.1; `r1_sc1`'s last validation temporal term is almost the same (0.0744 vs 0.0743).
+
+## D-085 — R2 selection: reuse R1's scores, win needs p < 0.05
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: score only `r2_lt0` and `r2_tgm` on Exp 3; `r1_sc1` (baseline), step 0, `native`, bilinear and AnyUp 2D reuse their R1 scores (same clips, settings and checkpoints, checked). R2 has no seed-2 run, so a win needs a J&F gain above R1's floor (0.0007), more clips better than worse, and a two-sided Wilcoxon p < 0.05. Reason: 0.0007 alone is easy to pass by luck.
+- **Where:** `anyup/tuning.py` (`reuse_scores`, `summarize_round`), `tests/test_tuning.py`, `training/tuning/t23_select_exp3.ipynb`; T24; `results/T23/r2/`.
+- **Affects:** D-081 (win rule: stricter for R2; R1's results and rule unchanged). D-084 (both runs are trained). D-083 (`r2/` now follows the same layout).

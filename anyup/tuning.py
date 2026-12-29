@@ -111,15 +111,20 @@ def select_clips(names: Sequence[str], n: int = 20, seed: int = 0) -> List[str]:
 
 
 def summarize_round(per_clip_jf: Dict[str, Dict[str, Dict]], baseline: str, noise: Optional[str] = None,
-                    train_metrics: Optional[Dict[str, Dict]] = None) -> List[Dict]:
+                    train_metrics: Optional[Dict[str, Dict]] = None, noise_floor: Optional[float] = None,
+                    max_p: Optional[float] = None) -> List[Dict]:
     """One row per run, best first.
 
     per_clip_jf   {run: {clip: {"J", "F", "JF"}}} on the same selection clips (clip means, as summarize_jf's per_clip)
     baseline      the round's baseline run; every row gets its delta and a paired test against it
     noise         the seed-2 repeat of the baseline: noise floor = |JF(noise) − JF(baseline)|; a run is a
                   "win" only if it beats the baseline by more than the floor and on more clips than not
-    train_metrics {run: {...}} (e.g. the report's val means rec / motion / tmp, s/step, peak GiB), copied in."""
+    train_metrics {run: {...}} (e.g. the report's val means rec / motion / tmp, s/step, peak GiB), copied in.
+    noise_floor   a floor measured in another round, for a round without its own seed-2 run (not with `noise`)
+    max_p         if set, a win also needs a two-sided Wilcoxon p below it (T24: R2 uses 0.05)"""
     from anyup.metrics import paired_stats
+    if noise and noise_floor is not None:
+        raise ValueError("summarize_round: give noise (a run) or noise_floor (a number), not both")
     if baseline not in per_clip_jf:
         raise KeyError(f"summarize_round: baseline {baseline!r} has no results")
     clips = sorted(per_clip_jf[baseline])
@@ -127,7 +132,7 @@ def summarize_round(per_clip_jf: Dict[str, Dict[str, Dict]], baseline: str, nois
         if sorted(pc) != clips:
             raise ValueError(f"summarize_round: {run} has clips {sorted(pc)}, the baseline has {clips}")
     mean = lambda run, k: sum(per_clip_jf[run][c][k] for c in clips) / len(clips)
-    floor = abs(mean(noise, "JF") - mean(baseline, "JF")) if noise else None
+    floor = abs(mean(noise, "JF") - mean(baseline, "JF")) if noise else noise_floor
     rows = []
     for run in per_clip_jf:
         r = dict(run=run, JF=mean(run, "JF"), J=mean(run, "J"), F=mean(run, "F"), n_clips=len(clips))
@@ -136,7 +141,9 @@ def summarize_round(per_clip_jf: Dict[str, Dict[str, Dict]], baseline: str, nois
             r.update(dJF=r["JF"] - mean(baseline, "JF"), dF=r["F"] - mean(baseline, "F"), better=st["n_improved"],
                      worse=st["n_worse"], wilcoxon_p=st["wilcoxon_p_two_sided"])
             if floor is not None and run != noise:
-                r["win"] = bool(r["dJF"] > floor and st["n_improved"] > st["n_worse"])
+                p = r["wilcoxon_p"]                                  # None when every clip ties: not a win under max_p
+                r["win"] = bool(r["dJF"] > floor and st["n_improved"] > st["n_worse"]
+                                and (max_p is None or (p is not None and p < max_p)))
         r.update((train_metrics or {}).get(run, {}))
         rows.append(r)
     for r in rows:
@@ -204,3 +211,33 @@ def check_store(out_dir, settings: Dict) -> None:
         raise ValueError(f"[store] {out_dir} has results but no settings.json: cannot tell how they were made")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(new, indent=1))
+
+
+def reuse_scores(src_dir, out_dir, runs: Sequence[str]) -> int:
+    """Copy the finished per-clip scores of `runs` from an earlier round's store into a new one; returns how many files
+    were copied (existing ones are kept). A new store also gets the earlier settings.json (checkpoint hashes of `runs`
+    only), so check_store then refuses other Exp 3 settings, and a reused run whose checkpoint is not the one scored."""
+    import json
+    import shutil
+    from pathlib import Path
+    src, out = Path(src_dir), Path(out_dir)
+    if not (src / "settings.json").exists():
+        raise FileNotFoundError(f"[store] {src} has no settings.json: cannot tell how its scores were made")
+    old = json.loads((src / "settings.json").read_text())
+    missing = [f"{r}/{c}" for r in runs for c in old["CLIPS"] if not (src / "per_clip" / r / f"{c}.json").exists()]
+    if missing:
+        raise FileNotFoundError(f"[store] {src} lacks {len(missing)} scores to reuse: {missing[:5]}")
+    old["sha256"] = {r: h for r, h in old["sha256"].items() if r in runs}      # native / bilinear / anyup2d have none
+    if (out / "settings.json").exists():
+        check_store(out, old)                                                  # same settings and hashes, or it raises
+    n = 0
+    for r in runs:
+        (out / "per_clip" / r).mkdir(parents=True, exist_ok=True)
+        for c in old["CLIPS"]:
+            dst = out / "per_clip" / r / f"{c}.json"
+            if not dst.exists():
+                shutil.copyfile(src / "per_clip" / r / f"{c}.json", dst)
+                n += 1
+    if not (out / "settings.json").exists():
+        (out / "settings.json").write_text(json.dumps(old, indent=1))
+    return n

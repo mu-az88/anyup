@@ -14,7 +14,7 @@ results/T23/
     exp3_select/            ← Exp 3 on the six R1 runs (2026-12-28)
       t23_select_exp3.ipynb  round_summary_*  settings.json  per_clip/<method>/<clip>.json
     exp3_step0/             ← same notebook, re-run with the step-0 checkpoint added; same layout
-  r2/                       ← next round, same layout
+  r2/                       ← r2_lt0/, r2_tgm/ (2026-12-29), same layout; baseline = r1/r1_sc1
 ```
 
 - Unpack Kaggle zips into the run's folder, keep only the step-3000 checkpoint, delete the zip.

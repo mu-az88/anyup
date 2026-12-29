@@ -5,7 +5,7 @@
 | Task ID | T24 |
 | Plan | P2 Optimization (`plan.md`), follow-up of T23 |
 | Branch | `t24-exp3-selection` (from `t25-drive-sync`: uses its Drive module) |
-| Status | in progress (R1 and step 0 scored; R2 decision left) |
+| Status | in progress (R1 and step 0 scored; `r2_lt0` + `r2_tgm` trained, their Exp 3 run left) |
 | Depends on | T23 (six R1 runs, 3000 steps; their Kaggle outputs must still exist) |
 | Blocks | `R1_WINNERS`, R2 / R3, the long run |
 
@@ -28,6 +28,9 @@ Score the six T23 R1 checkpoints on Exp 3 (V-JEPA 2.1 480p → 120×216, 20 DAVI
 | 4 | How do the runs get to Kaggle? | Private Drive with rclone (T25's secret), not a public folder; each clip's result is saved to Drive too |
 | 5 | R1 winner? | **`lambda_sc` 1.0** (highest J&F of the six; Monzir, 2026-12-29). lr stays 2e-4, `data_fps` 30 |
 | 6 | Next? | Step-0 test (AnyUp3D before training) on the same clips, then R2 |
+| 7 | R2: which scores to compute? (a) the two new runs, reuse the saved `r1_sc1`, step 0 and reference scores, ≈ 2 h; (b) everything again, ≥ 5 h | **(a)** (Monzir, 2026-12-29) |
+| 8 | R2: noise floor, without a seed-2 run? (a) R1's 0.0007 **and** Wilcoxon p < 0.05; (b) R1's 0.0007 only | **(a)** |
+| 9 | Tidy `results/T23/r2/` like R1 (unpack, keep step 3000 only, delete the zips)? | Yes |
 
 ## Design
 
@@ -71,3 +74,16 @@ _(Changed 2026-12-28: was "no new code, add the six notebook outputs as inputs".
   - Trained runs vs step 0: all six are lower on the mean (−0.0017 sc1 … −0.0118 seed2), none significant (p ≥ 0.14). Mean of the six: −0.0081, 5 / 15, p 0.15, CI [−0.021, +0.006].
   - Reading: 3000 steps of training show no gain in Exp 3 and may cost a little. A loss cannot be claimed: 20 clips do not resolve differences below ≈ 0.015–0.02. Next (proposed): R2, temporal loss first.
 - 2026-12-29 — Monzir: prepare R2 with `r2_lt0` and `r2_tgm` (D-084). `R2_TGM_LAMBDAS` set; `Train_3D_crop.ipynb`: `RUN = "r2_lt0"` (second copy: `"r2_tgm"`), `REPO_BRANCH = "t24-exp3-selection"`. Checks (CPU): the notebook's test list passes (81 tests); both configs trained 4 tiny steps through the notebook's cell 2 / 6 code with a stop, wipe and resume at step 2; logged λs 0 / 0 and 0.1 / 0.091 after warm-up, weights finite. Not measured: `r2_tgm`'s GPU memory (est. +30 MB on 9.97 GiB allocated; the smoke test stops above 13 GiB). Left: the two Kaggle runs, then the selection notebook for round r2.
+- 2026-12-29 — **`r2_lt0` and `r2_tgm` finished** (Kaggle, commit `c4e925c`): step 3000, 0 skipped steps, 0 bad chunks; configs differ from `r1_sc1` only in the temporal λs. Peak alloc 9.97 GiB for both, as `r1_sc1`, so A′'s memory cost does not show in the peak. Report means over 100 val clips at step 3000 (motion = median):
+
+  | run | rec | tmp | motion | s/step |
+  |---|---|---|---|---|
+  | `r1_sc1` | 0.2428 | 0.3743 | 0.30 | 7.51 |
+  | `r2_lt0` | 0.2434 | 0.3824 | 0.33 | 7.09 |
+  | `r2_tgm` | 0.2443 | 0.4010 | 0.56 | 7.23 |
+
+  One seed each. Without the temporal loss, rec does not improve and motion barely changes. A′ nearly doubles motion, but tmp stays at its starting value (0.4021). No winner before Exp 3.
+- 2026-12-29 — Q7–Q9 answered (D-085). `results/T23/r2/` tidied: every kept file checked against its zip by CRC; the 22 intermediate checkpoints (11 per run) and the zips deleted locally (both logs report the final Drive upload as done; Drive itself was not listed from this PC).
+- 2026-12-29 — Selection notebook set to round r2: `RUNS` = `r1_sc1`, `r2_lt0`, `r2_tgm`; baseline `r1_sc1`; results in `t23_select_r2/`. New `tuning.reuse_scores` (copies R1's scores with their checkpoint hashes and settings, so `check_store` refuses a mismatch); `summarize_round` got `noise_floor` and `max_p` (R1's rule is unchanged when they are not given). The Exp 3 protocol and GPU memory are unchanged.
+  - Tests (CPU): `test_tuning` 16, `test_drive_sync` 10, `test_vjepa21_adapter` 5, `test_exp3_highres` 17, `test_davis` 18, all passed. Dry run of cells 2, 3 (store) and 5 with a local folder as Drive, real R1 scores and made-up R2 scores: 100 scores reused, 40 to do; after a stop and wipe 33 to do; table printed. The GPU part was not run.
+  - Left: commit and push (Kaggle clones the branch), run the notebook, decide.
