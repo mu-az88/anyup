@@ -53,6 +53,7 @@ docs/
   skipped_and_future_concerns.md   ← everything I chose to skip or couldn't answer (S01, S02, ...)
   context/
     project_context.md             ← always-loaded project facts and gotchas
+  reports/                         ← milestone and tuning reports, for sharing
   plan/
     _templates/task_template.md    ← copy this for every new task
     P1_experiments/                ← one folder per plan (P1, P2, ...)

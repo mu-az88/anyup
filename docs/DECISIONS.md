@@ -840,3 +840,11 @@ Entry format:
 - **Decision:** Monzir: score only `r2_lt0` and `r2_tgm` on Exp 3; `r1_sc1` (baseline), step 0, `native`, bilinear and AnyUp 2D reuse their R1 scores (same clips, settings and checkpoints, checked). R2 has no seed-2 run, so a win needs a J&F gain above R1's floor (0.0007), more clips better than worse, and a two-sided Wilcoxon p < 0.05. Reason: 0.0007 alone is easy to pass by luck.
 - **Where:** `anyup/tuning.py` (`reuse_scores`, `summarize_round`), `tests/test_tuning.py`, `training/tuning/t23_select_exp3.ipynb`; T24; `results/T23/r2/`.
 - **Affects:** D-081 (win rule: stricter for R2; R1's results and rule unchanged). D-084 (both runs are trained). D-083 (`r2/` now follows the same layout).
+
+## D-086 — T24 closed: investigate before more training; milestone report; folders
+
+- **Date:** 2026-12-30
+- **Branch:** `t24-exp3-selection` → `main`
+- **Decision:** Monzir: close T24, merge, and write a full report for the supervisor before choosing the next step. No trained run (six R1, two R2) beats AnyUp3D before training (0.7695) or AnyUp 2D (0.7721) on the mean J&F of the 20 selection clips. The long run and further λ tuning are on hold. `lambda_temporal` 0.2 and `lambda_sc` 1.0 stay the best known values; A′ (`lambda_tgm_mag`) stays off.
+- **Where:** `docs/reports/2026-12-30_milestone/` (report, PDF, builder); `docs/reports/T23_r1_tuning_report.md` (moved from `docs/experiments/`); `results/thesis/` (the thesis-era notebooks and outputs, moved from `results/`); `results/README.md`.
+- **Affects:** D-084, D-085 (R2 scored, no win). D-083 (`results/T23/` unchanged). Older entries of this file keep the old paths of the moved files.

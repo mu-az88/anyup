@@ -9,7 +9,8 @@ AnyUp3D extends **AnyUp** (resolution-agnostic 2D feature upsampling) to **video
 - The M.Sc. thesis "AnyUp3D" is accepted and the exam passed (Oct 2026). Thesis work is closed.
 - The current goal is the **strongest possible paper**, following the supervisor's suggestions. Venue and scope (one paper or several) are still to be decided.
 - The plan is about 6 weeks of technical work, then 2 weeks of writing and review. It is tiered: every milestone leaves the project publishable.
-- Order of work: **experiments** (current) → training-pipeline fixes → scaling data and backbones.
+- Order of work: **experiments** → training-pipeline fixes → scaling data and backbones.
+- **Milestone 2026-12-30 (D-086):** eight 3000-step runs with the V-JEPA 2.1 teacher improve the training losses, but none beats AnyUp3D before training (0.7695) or AnyUp 2D (0.7721) on Exp 3 (20 DAVIS train clips). Long run on hold; find the cause first (S37). Report: `docs/reports/2026-12-30_milestone/`.
 
 ## Environment
 

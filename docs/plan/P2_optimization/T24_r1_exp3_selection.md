@@ -5,13 +5,13 @@
 | Task ID | T24 |
 | Plan | P2 Optimization (`plan.md`), follow-up of T23 |
 | Branch | `t24-exp3-selection` (from `t25-drive-sync`: uses its Drive module) |
-| Status | in progress (R1 and step 0 scored; `r2_lt0` + `r2_tgm` trained, their Exp 3 run left) |
+| Status | done (2026-12-30, D-086: no trained run beats step 0 or AnyUp 2D; report `docs/reports/2026-12-30_milestone/`; next step to be planned) |
 | Depends on | T23 (six R1 runs, 3000 steps; their Kaggle outputs must still exist) |
 | Blocks | `R1_WINNERS`, R2 / R3, the long run |
 
 ## Goal
 
-Score the six T23 R1 checkpoints on Exp 3 (V-JEPA 2.1 480p → 120×216, 20 DAVIS-2017 *train* clips) against bilinear and AnyUp 2D. This confirms or replaces T23's provisional picks (lr 4e-4, `data_fps` 30, `lambda_sc` 0.1; `docs/experiments/T23_r1_tuning_report.md`) and shows whether any R1 checkpoint beats AnyUp 2D. Closes S35.
+Score the six T23 R1 checkpoints on Exp 3 (V-JEPA 2.1 480p → 120×216, 20 DAVIS-2017 *train* clips) against bilinear and AnyUp 2D. This confirms or replaces T23's provisional picks (lr 4e-4, `data_fps` 30, `lambda_sc` 0.1; `docs/reports/T23_r1_tuning_report.md`) and shows whether any R1 checkpoint beats AnyUp 2D. Closes S35.
 
 ## Scope
 
@@ -87,3 +87,11 @@ _(Changed 2026-12-28: was "no new code, add the six notebook outputs as inputs".
 - 2026-12-29 — Selection notebook set to round r2: `RUNS` = `r1_sc1`, `r2_lt0`, `r2_tgm`; baseline `r1_sc1`; results in `t23_select_r2/`. New `tuning.reuse_scores` (copies R1's scores with their checkpoint hashes and settings, so `check_store` refuses a mismatch); `summarize_round` got `noise_floor` and `max_p` (R1's rule is unchanged when they are not given). The Exp 3 protocol and GPU memory are unchanged.
   - Tests (CPU): `test_tuning` 16, `test_drive_sync` 10, `test_vjepa21_adapter` 5, `test_exp3_highres` 17, `test_davis` 18, all passed. Dry run of cells 2, 3 (store) and 5 with a local folder as Drive, real R1 scores and made-up R2 scores: 100 scores reused, 40 to do; after a stop and wipe 33 to do; table printed. The GPU part was not run.
   - Left: commit and push (Kaggle clones the branch), run the notebook, decide.
+- 2026-12-30 — **R2 Exp 3 run done** (Kaggle, commit `d2c2f7d`, 20 / 20 clips; `results/T23/r2/exp3_select/`, summary files only so far). Mean J&F: AnyUp 2D 0.7721, step 0 0.7695, `r1_sc1` 0.7678, `r2_lt0` 0.7603, `r2_tgm` 0.7555, native 0.7140, bilinear 0.7130.
+  - vs `r1_sc1` (Δ, better/worse, Wilcoxon p): `r2_lt0` −0.0074, 6/14, 0.0073; `r2_tgm` −0.0123, 3/17, 0.00008. No win. J and F both fall.
+  - vs step 0 (means): `r2_lt0` −0.0092, `r2_tgm` −0.0140. All eight trained runs are now below step 0 on the mean.
+  - Reading: removing the temporal loss or adding A′ does not help. A′'s extra motion (0.56 vs 0.30) does not turn into better Exp 3. Limits: one seed per run (p covers clips, not training seeds), and `r1_sc1` was picked as the best of six on these same clips, so its score is probably a little high.
+  - Missing: the finished notebook and the per-clip scores (on Drive, `anyup3d_kaggle/t23_select_r2/`). Next step not decided (Monzir).
+- 2026-12-30 — **Closed (D-086).** Monzir: stop and investigate before acting; milestone report for the supervisor. The long run and more λ tuning are on hold. Not done, logged as S37: scoring checkpoints 750 / 1500, a training run at r = 4 (estimated ≈ 11 GiB peak, OOM risk medium), frame-by-frame scoring of the failing clips, measuring the noise of the crop target.
+  - New from the report (computed from the saved files): before training AnyUp3D beats AnyUp 2D on 14 / 20 clips but loses 0.07–0.09 on kid-football, drone, tuk-tuk, dogs-scale; validation rec does not rank the seven comparable trained runs by J&F (Spearman −0.07, p 0.88); without the temporal loss motion still reaches 0.33 by step 3000, only later; error maps of bilinear and trained correlate 0.91–0.94 per clip (4 clips, read from the figure).
+  - Selection notebook and `Train_3D_crop.ipynb`: `REPO_BRANCH` back to `main`. The notebook copy saved mid-run is kept as `results/T23/r2/exp3_select/t23_select_exp3_partial.ipynb`; the finished notebook and per-clip R2 scores are still only on Kaggle / Drive (S38).

@@ -16,7 +16,7 @@ VideoMAE-base (`MCG-NJU/videomae-base`) was pretrained on 16-frame clips sampled
 
 1. **The teacher runs out of distribution, so the GT is degraded.** `T_tok != 8` in every stage, so the interpolation branch in `extract_teacher_features` (cell 12) always runs.
 2. **The interpolated positions are meaningless.** `get_sinusoid_encoding_table` builds a 1D sinusoid over the flattened (t, h, w) index (verified in transformers 5.5.4, `modeling_videomae.py:80,106`). Reshaping it to `(8, 196)` and interpolating along time blends sinusoids that match no real position.
-3. **Train and eval don't match.** Exp 2 (`results/exp2_temporal_consistency.ipynb`, cell 3) runs the teacher on full 16-frame clips. Training uses degraded short-clip features; evaluation uses proper ones.
+3. **Train and eval don't match.** Exp 2 (`results/thesis/exp2_temporal_consistency.ipynb`, cell 3) runs the teacher on full 16-frame clips. Training uses degraded short-clip features; evaluation uses proper ones.
 4. **The frame timing is wrong.** The loader (cell 9, `_sample_frames`) reads consecutive frames (stride 1, ~0.64 s of UCF101). Pretraining used stride 4. Fixing only the clip length still leaves the teacher with clips that have about 4× less motion than it was trained on.
 
 ## Fix
