@@ -324,6 +324,18 @@ def save_checkpoint(path, model, opt, sched, scaler, step, epoch, batches_in_epo
     return path
 
 
+def save_init_checkpoint(path, model_ckpt_2d="weights/anyup_paper.pth"):
+    """The model at step 0 (AnyUp 2D weights in AnyUp3D, before any training) as a checkpoint Exp 3 can load (T24).
+    No randomness: every tensor comes from the 2D file or is zero."""
+    anyup = AnyUp(**cs.MODEL_KWARGS)
+    load_init(anyup, model_ckpt_2d)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"anyup": anyup.state_dict(), "global_step": 0, "model_kwargs": cs.MODEL_KWARGS,
+                "scheme": "init_from_2d"}, path)
+    return path
+
+
 # ── the loop ──────────────────────────────────────────────────────────────────────────────────────────
 def run(cfg: CropTrainConfig, rank: int = 0, world: int = 1, device=None, teacher=None, files=None,
         log=print) -> Dict:

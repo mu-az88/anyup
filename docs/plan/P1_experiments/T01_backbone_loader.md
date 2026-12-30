@@ -24,7 +24,7 @@ Every experiment loads its backbone through one entry point and gets features in
 
 ## Findings From Reviewing the Notebooks
 
-| | Exp 1 (`results/exp1_spatial_upsampling_quality.ipynb`) | Exp 2 (`results/exp2_temporal_consistency.ipynb`) | Exp 3 (`results/exp3_product_in_action_FIXED.ipynb`) |
+| | Exp 1 (`results/thesis/exp1_spatial_upsampling_quality.ipynb`) | Exp 2 (`results/thesis/exp2_temporal_consistency.ipynb`) | Exp 3 (`results/thesis/exp3_product_in_action_FIXED.ipynb`) |
 |---|---|---|---|
 | Task | ADE20K linear-probe mIoU (3 seeds, 3 epochs) | Adjacent-frame temporal cosine, DAVIS-2017 val | Label-propagation J&F, DAVIS-2017 val |
 | Backbone | DINOv2-base (HF `facebook/dinov2-base`), single images | VideoMAE (`MCG-NJU/videomae-base`) | Video Swin-T (torchvision `KINETICS400_V1`), `norm` layer hook |

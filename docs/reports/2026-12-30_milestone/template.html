@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AnyUp3D milestone report</title>
+<meta name="claude:search" content="Research milestone report on AnyUp3D, a video feature upsampler: eight training runs with a V-JEPA 2.1 teacher, tested by video object segmentation on DAVIS. Charts, tables, interpretation, limits and proposed next experiments, set like a journal article.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Spectral:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--soft:light-dark(#5c5b66,#a5a5b4);--rule:light-dark(#dcdce4,#2c2e40);--acc:light-dark(#1d2bd8,#9aa4ff);--wash:light-dark(#f2f3fb,#171929);--c0:light-dark(#77767f,#9c9ba8);--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1080px;margin:auto;padding:48px 20px 80px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,680px) minmax(0,1fr)}
+main>*{grid-column:2}main>figure,main>.wide{grid-column:1/-1;width:100%;max-width:880px;margin-inline:auto}
+h1,h2,h3{font-family:Spectral,Georgia,serif;line-height:1.12;font-weight:600;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);margin:0 0 14px}h2{font-size:29px;margin:60px 0 12px}h3{font-size:21px;margin:30px 0 6px}
+p{margin:0 0 14px}.by{color:var(--soft)}a{color:var(--acc)}li{margin-bottom:7px}ul,ol{padding-inline-start:22px;margin:0 0 14px}
+.lead{font:500 21px/1.45 Spectral,Georgia,serif}
+.box{background:var(--wash);padding:20px 24px;margin:22px 0}.box>:last-child{margin-bottom:0}
+figure{margin:26px 0 30px}figcaption{font-size:14px;color:var(--soft);margin-top:10px;max-width:760px}figcaption b{color:var(--ink)}
+.scroll{overflow-x:auto}svg{display:block;width:100%;height:auto;font-family:Inter,system-ui,sans-serif}img{width:100%;display:block;background:#fff}
+.t{font-size:14px;fill:var(--ink)}.b{font-weight:600}.m{font-size:13px;fill:var(--soft)}
+.grid{stroke:var(--rule)}.ref{stroke:var(--soft);stroke-dasharray:4 3}.ci{stroke:var(--c1);stroke-width:2}
+.c0{fill:var(--c0)}.c1{fill:var(--c1)}.c2{fill:var(--c2)}.c3{fill:var(--c3)}circle{stroke:var(--bg);stroke-width:1.5}
+.l{fill:none;stroke-width:2}.c1l{stroke:var(--c1)}.c2l{stroke:var(--c2)}.c3l{stroke:var(--c3)}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-inline-end:7px}.c1b{background:var(--c1)}.c2b{background:var(--c2)}.c3b{background:var(--c3)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:start;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}th{font-weight:600}
+.steps .name{min-width:165px}code{font-size:.88em;overflow-wrap:anywhere}td code{color:var(--soft)}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.flow div{border:1px solid var(--rule);padding:12px 14px;font-size:14px;line-height:1.45}.flow b{display:block}
+@media(max-width:700px){.flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}table{font-size:13px}.scroll .name{position:sticky;inset-inline-start:0;background:var(--bg)}}
+@media print{:root{color-scheme:light}main{display:block;max-width:none;padding:0}body{font-size:11pt}figure,.box,.flow,tr{break-inside:avoid}h2,h3{break-after:avoid}h2{margin-top:32px}.scroll{overflow:visible}table{font-size:9pt}th,td{padding:5px 6px}.clips{font-size:7.5pt}@page{size:A4;margin:17mm 15mm}}
+</style></head><body><main>
+<h1>Training improves AnyUp3D’s features, but not its video segmentation</h1>
+<p class="by">AnyUp3D milestone report · Monzir Hafez · 30 December 2026<br>Covers the V-JEPA 2.1 training runs (T22 to T24) and the tests that led to them.</p>
+
+<p class="lead">We trained AnyUp3D eight times with V-JEPA 2.1 as the teacher. Every run improved the training measures, by about 7 to 8 % on the main loss. On DAVIS video segmentation, none of the eight scored above the same model before training on average, or above AnyUp 2D.</p>
+
+<figure>{{RANKING}}<figcaption><b>Figure 1. Segmentation score of every method.</b> Mean J&F over the same 20 DAVIS-2017 training clips; higher is better. Blue: the eight trained AnyUp3D models. Orange: AnyUp3D with AnyUp 2D’s weights, before any training. The axis starts at 0.70. Most gaps among the top ten are within clip-to-clip uncertainty (Figure 2).</figcaption></figure>
+
+<div class="box"><h3 style="margin-top:0">In short</h3><ul>
+<li><b>What works.</b> The evaluation now reproduces published scores. Training is stable and fits on free Kaggle GPUs. On these clips, learned upsampling clearly beats using V-JEPA’s own coarse grid: +0.058 J&F for AnyUp 2D and +0.054 for our best trained model.</li>
+<li><b>What does not.</b> 3000 steps of training bring no measurable gain in segmentation, and the training loss does not tell us which model will segment better.</li>
+<li><b>What we recommend.</b> Pause the long training run (about 104 hours on two T4s) and find out why first. Three of the four proposed tests need no training.</li>
+</ul></div>
+
+<h2>What was trained and how it was tested</h2>
+<p>A video model such as V-JEPA 2.1 describes each frame with a coarse grid of feature vectors, one per 16 × 16 pixel patch. AnyUp3D enlarges this grid, using the video frames themselves as a guide for where the edges are. It extends AnyUp 2D, which works on single images, with attention across time.</p>
+<div class="flow wide">
+<div><b>1. Teacher input</b>A 448 px video view is shrunk to 224 px. V-JEPA turns it into a 14 × 14 feature grid.</div>
+<div><b>2. AnyUp3D</b>Enlarges 14 × 14 to 28 × 28, using 4 frames as the guide.</div>
+<div><b>3. Target</b>Four full-detail crops of the same view go through V-JEPA separately.</div>
+<div><b>4. Loss</b>The enlarged features must match those of each crop, and change over time as the teacher’s do.</div>
+</div>
+<p style="margin-top:18px"><b>The test (Exp 3)</b> is label propagation. The object mask of the first frame is given, and each later frame copies its labels from the most similar features in earlier frames. Nothing is trained for this task, so the score reflects the features. Here features are enlarged 4×, from 30 × 54 to 120 × 216.</p>
+<h3>Terms used in this report</h3>
+<ul>
+<li><b>J&F:</b> segmentation quality from 0 to 1. J measures region overlap and F boundary accuracy.</li>
+<li><b>Before training (step 0):</b> AnyUp3D loaded with AnyUp 2D’s published weights. On a single frame it gives the same output as AnyUp 2D; with several frames it also mixes information over time.</li>
+<li><b>Reconstruction loss:</b> how far the output is from the teacher’s crop features, close to 1&nbsp;−&nbsp;cosine similarity.</li>
+<li><b>Motion:</b> how much the output changes over time compared with the teacher. 1 means equal; below 1 is too static.</li>
+</ul>
+
+<h2>How we got here</h2>
+<div class="scroll wide"><table class="steps"><thead><tr><th class="name">Step</th><th>What we did</th><th>What we learned</th></tr></thead><tbody>
+<tr><td class="name"><b>Fix the test</b><br>15 Dec, T16</td><td>Found that first-frame labels were read at the corner of each grid cell instead of its centre.</td><td>The error cost up to 0.10 J&F for the V-JEPA features. With it fixed we match published results: V-JEPA 2.1 0.684 to 0.693 (paper 0.687) and DINOv2 0.633 (0.639). <b>Exp 3 numbers from before this date, including the thesis values, should not be used.</b></td></tr>
+<tr><td class="name"><b>First training check</b><br>13–15 Dec, T15, T16</td><td>New crop-as-target training with a VideoMAE teacher, 3000 steps.</td><td>Losses improved, but on V-JEPA features it scored 0.680 against 0.766 for AnyUp 2D, and was better on only 2 of 28 validation clips.</td></tr>
+<tr><td class="name"><b>Change the teacher</b><br>23 Dec, T22</td><td>Replaced VideoMAE with V-JEPA 2.1 ViT-L, the model used in the test.</td><td>The mean gap to AnyUp 2D fell from 0.086 to between 0.004 and 0.014 in round 1. The clip set and starting weights also changed, so this is not a controlled comparison.</td></tr>
+<tr><td class="name"><b>Round 1</b><br>24–28 Dec, T23</td><td>Six runs, each changing one setting.</td><td>Settings hardly matter. Self-consistency weight 1.0 scored highest and became the baseline.</td></tr>
+<tr><td class="name"><b>Step-0 test</b><br>29 Dec, T24</td><td>Scored AnyUp3D before any training.</td><td>It scores 0.7695, above all six trained models on average.</td></tr>
+<tr><td class="name"><b>Round 2</b><br>29–30 Dec, T24</td><td>Two runs on the temporal loss: switched off, and with an added term (A′) that rewards enough motion.</td><td>Both scored below the baseline.</td></tr>
+</tbody></table></div>
+
+<h2>Segmentation results</h2>
+<h3>Training does not beat the untrained model</h3>
+<p>All six round 1 models have a lower mean than the model before training. None of the differences is statistically clear, so we cannot say that training hurts. We can say that a gain larger than about 0.01 is unlikely at these settings and this training length.</p>
+<figure>{{FOREST}}<figcaption><b>Figure 2. Change in J&F caused by training, round 1.</b> Dots are means over 20 clips and lines are 95 % bootstrap intervals over clips. Right column: clips better / worse and the two-sided Wilcoxon p-value. Round 2 is missing here because only its averages have been downloaded so far.</figcaption></figure>
+<h3>Changing the temporal loss made it worse</h3>
+<p>Each round 2 run changes only the temporal loss of the baseline (self-consistency weight 1.0, J&F 0.7678).</p>
+<div class="scroll wide"><table><thead><tr><th class="name">Run</th><th>J&F</th><th>Change</th><th>Clips better / worse</th><th>p</th><th>Motion</th></tr></thead><tbody>
+<tr><td class="name">Baseline</td><td>0.7678</td><td>–</td><td>–</td><td>–</td><td>0.30</td></tr>
+<tr><td class="name">Temporal loss off</td><td>0.7603</td><td>−0.0074</td><td>6 / 14</td><td>0.007</td><td>0.33</td></tr>
+<tr><td class="name">Motion-size loss A′ added</td><td>0.7555</td><td>−0.0123</td><td>3 / 17</td><td>0.00008</td><td>0.56</td></tr></tbody></table></div>
+<p style="margin-top:16px">The present temporal loss should therefore stay. A′ did what it was designed to do, nearly doubling motion, yet it gave the lowest score of all trained runs. More motion is not the same as more useful motion.</p>
+<p>Two cautions apply. The baseline was chosen as the best of six on these same clips, so its score is probably slightly flattering. The p-values describe variation between clips, not between repeated trainings, and each setting was trained once.</p>
+
+<h3>The averages hide large differences between clips</h3>
+<p>Before training, AnyUp3D already beats AnyUp 2D on {{NUP}} of 20 clips. Its average is lower only because a few clips fail badly: <code>kid-football</code>, <code>drone</code>, <code>tuk-tuk</code> and <code>dogs-scale</code> each lose 0.07 to 0.09.</p>
+<figure>{{CLIPS}}<figcaption><b>Figure 3. Where the 3D model wins and loses, clip by clip.</b> Differences in J&F. Left: the effect of adding time to AnyUp 2D, before any training. Right: what training then changed, averaged over the six round 1 runs. Clips are in the same order on both sides.</figcaption></figure>
+<p>Training recovers much of the loss on <code>drone</code> and <code>tuk-tuk</code> (+0.06 each) but not on <code>kid-football</code> or <code>dogs-scale</code>. On the five clips where the untrained model was furthest below AnyUp 2D, training adds {{LOSE}} on average; on the other fifteen it changes the score by {{REST}}. Part of this pattern is expected by chance, because clips picked for a low starting score tend to rise. It is a lead to follow, not a finding.</p>
+
+<h2>What training did change</h2>
+<p>By its own measures, training works. Reconstruction improves steadily, no run became unstable, and there is no overfitting. The output also moves from almost frozen (0.07) to about 0.3 of the teacher’s motion.</p>
+<figure>{{CURVES}}<figcaption><b>Figure 4. Training progress on 100 validation videos.</b> The three runs differ only in the temporal loss. The left axis does not start at 0. Motion is the median over clips.</figcaption></figure>
+<p>Without the temporal loss, motion still rises to a similar level, only later. This suggests that the temporal loss speeds up the change rather than causing it.</p>
+<h3>The training loss does not predict segmentation</h3>
+<figure>{{SCATTER}}<figcaption><b>Figure 5. Lower reconstruction loss does not mean better segmentation.</b> Blue: seven trained models. Orange: before training, with the worst loss and the best score. The 15 fps run is left out because it was validated on different clips, and the second-seed run’s validation crops differ slightly.</figcaption></figure>
+<p>Among the seven comparable trained models, the rank correlation between loss and score is {{RHO}} (p = {{RHOP}}). The models are close together, so seven points cannot rule out a weak link. In practice, though, we have been choosing settings with a measure that does not track the goal.</p>
+<h3>Most of the remaining error is the same for every method</h3>
+<figure><div class="scroll"><img src="{{FEATURES}}" style="min-width:760px" alt="Feature maps and error maps for four validation clips: teacher, bilinear, before training and trained"></div><figcaption><b>Figure 6. Features and errors on four validation clips</b> (baseline run). Similar colours mean similar features. In the error maps, darker is better, and the number below each is its mean error.</figcaption></figure>
+<p>The teacher’s target looks speckled, and the error maps of bilinear, the untrained model and the trained model light up in the same cells. Read from this figure, the correlation between the bilinear and trained error maps is 0.91 to 0.94 on each clip. Corner cells are bright in most rows. One explanation is that much of the target is specific to how V-JEPA sees each crop, which no upsampler could predict from the full view. That would leave training little useful signal. Four clips are only a hint, but this can be measured directly.</p>
+
+<h2>Why training may not transfer</h2>
+<p>These are candidate explanations. None has been tested yet.</p>
+<ol>
+<li><b>Training and testing use different scales.</b> We train on 2× enlargement of a small grid and test on 4× enlargement of a larger one.</li>
+<li><b>The target may be noisy.</b> See Figure 6. The model may be learning an average of V-JEPA’s crop effects rather than sharper object detail.</li>
+<li><b>Mixing over time can hurt some clips.</b> The clips with large losses in Figure 3 lose before any training. The only difference from AnyUp 2D at that point is the multi-frame path.</li>
+<li><b>The loss asks for the wrong thing.</b> Matching the teacher on average does not require features of neighbouring objects to stay distinct, which is what segmentation needs.</li>
+<li><b>3000 steps may be too few.</b> Reconstruction was still improving at the end. The segmentation results give no sign so far that more steps would help.</li>
+</ol>
+<h3>How training and testing differ</h3>
+<div class="scroll wide"><table><thead><tr><th class="name"></th><th>Training</th><th>Exp 3 test</th></tr></thead><tbody>
+<tr><td class="name">Enlargement</td><td>2× (14 × 14 to 28 × 28)</td><td>4× (30 × 54 to 120 × 216)</td></tr>
+<tr><td class="name">V-JEPA input</td><td>224 px square</td><td>480 px short side</td></tr>
+<tr><td class="name">Frames given to V-JEPA</td><td>16 different frames, two per feature map</td><td>8 frames, each shown twice, one per feature map</td></tr>
+<tr><td class="name">Feature maps per AnyUp3D call</td><td>2</td><td>4</td></tr>
+<tr><td class="name">Videos</td><td>Inter4K</td><td>DAVIS-2017</td></tr></tbody></table></div>
+
+<h2>Proposed next steps</h2>
+<p>We suggest answering the first three questions before training again. They need no training and little GPU time. Times are estimates.</p>
+<div class="scroll wide"><table><thead><tr><th class="name">Test</th><th>What we would do</th><th>If yes</th><th>Cost</th></tr></thead><tbody>
+<tr><td class="name"><b>1. Is time mixing the cause of the bad clips?</b></td><td>Run the untrained and trained models one frame at a time on the clips that fail.</td><td>Fix the temporal attention before more training.</td><td>1–2 h</td></tr>
+<tr><td class="name"><b>2. Is the target noisy?</b></td><td>Give V-JEPA overlapping crops of the same area and compare its features. The disagreement is error no model can remove.</td><td>Average several crops, ignore borders, or change the target.</td><td>About 1 h</td></tr>
+<tr><td class="name"><b>3. Does the score fall as training goes on?</b></td><td>Score saved checkpoints at steps 750 and 1500 of one run.</td><td>The loss itself pulls the wrong way, and a long run would make it worse.</td><td>About 2 h</td></tr>
+<tr><td class="name"><b>4. Does training at 4× help?</b></td><td>One new run with the same settings and 4× enlargement.</td><td>Use 4× for the long run.</td><td>8–9 h; medium risk of running out of GPU memory</td></tr>
+</tbody></table></div>
+<p style="margin-top:16px">We should also score more clips. DAVIS-2017 has 60 training clips and we use 20. Using all 60 would shrink the uncertainty by about 40 %, for roughly 2 more hours per model.</p>
+<div class="box"><h3 style="margin-top:0">Questions for discussion</h3><ol>
+<li>Should we pause the long training run until tests 1 to 3 are done?</li>
+<li>Is label propagation the right main test for the paper, or should a test of temporal stability carry equal weight? AnyUp3D’s purpose is stability over time, which J&F measures only indirectly.</li>
+<li>If trained AnyUp3D only matches AnyUp 2D on segmentation, what should the paper’s main claim be?</li>
+</ol></div>
+
+<h2>Limits of this evidence</h2>
+<ul>
+<li>Twenty clips cannot resolve differences below about 0.015 to 0.02 J&F.</li>
+<li>Each setting was trained once. Only the base settings have a second seed; the two scores differ by 0.0007.</li>
+<li>The clips come from the DAVIS training split, kept apart from the validation clips the paper will report. They also served to choose the baseline.</li>
+<li>On 28 validation clips (T16), AnyUp 2D’s gain over the V-JEPA grid was smaller: +0.015, better on 13 clips. The +0.058 seen here may not carry over.</li>
+<li>All runs used 3000 steps and one teacher. Longer training and other video models are untested.</li>
+<li>Per-clip results of round 2 are still on Google Drive, so its clip-level analysis is missing.</li>
+</ul>
+
+<h2>Full results</h2>
+<div class="scroll wide"><table><thead><tr><th class="name">Method</th><th>J&F</th><th>vs before training</th><th>Clips better / worse</th><th>p</th><th>Reconstr. loss</th><th>Temporal loss</th><th>Motion</th></tr></thead><tbody>{{TABLE}}</tbody></table></div>
+<p class="by" style="margin-top:12px">* Validated on 15 fps clips, so not comparable with the other rows. A dash means not measured or not yet downloaded.</p>
+<h3>J&F per clip</h3>
+<div class="scroll wide"><table class="clips">{{CLIPTABLE}}</table></div>
+<h3>Settings and reproduction</h3>
+<ul>
+<li><b>Training:</b> 800 Inter4K videos for training and 100 for validation; 2 clips per GPU on two T4s; AdamW, learning rate 2e-4; 3000 steps at 7.1 to 7.7 s each, about 6 to 7 h per run; 9.97 GiB peak GPU memory. Loss weights: reconstruction 1.0, temporal 0.2, input consistency 0.1, self-consistency 0.1 (1.0 in the baseline and round 2).</li>
+<li><b>Test:</b> V-JEPA 2.1 ViT-L at 480 px, temperature 0.2, top-5 neighbours, 15 context frames, radius 12. This is the matching setup of the V-JEPA 2.1 paper.</li>
+<li><b>Files:</b> <code>results/T23/</code> holds every run and score, and <code>docs/plan/P2_optimization/T24_r1_exp3_selection.md</code> the full log. The charts are drawn from those files by <code>docs/reports/2026-12-30_milestone/build_report.py</code>.</li>
+</ul>
+</main></body></html>

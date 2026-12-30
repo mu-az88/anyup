@@ -1,0 +1,42 @@
+{
+ "sha256": {
+  "r1_base": "6f72efd2557b78134522f4936ba99c26e4a031f06afaccfad79f859649fb3f84",
+  "r1_fps15": "78f93eb9e5cdb0e2aabb8e071edfd25a99215fb6c5ec6c65e3d5fce0604db739",
+  "r1_lr1e-4": "61f611b0fcb8185cb6cc96f285078141006f44911a1703026f3cb42f48406ef2",
+  "r1_lr4e-4": "60020e3479b7a56a50f8ecac21f1de1d5d8c924b86a283da489dd667cf681adb",
+  "r1_sc1": "2baf8f48f5ab923978404113d39b0bdbbde0cccdad967a0fdb5590d0bceba27e",
+  "r1_seed2": "427b5174aeeaa1fe985c32d3363d45efc23f88f185a95e22bb498d5726df4f9e"
+ },
+ "STEP": 3000,
+ "CLIPS": [
+  "boat",
+  "car-turn",
+  "classic-car",
+  "disc-jockey",
+  "dogs-scale",
+  "drone",
+  "elephant",
+  "hockey",
+  "kid-football",
+  "kite-walk",
+  "koala",
+  "lucia",
+  "mallard-fly",
+  "mallard-water",
+  "paragliding",
+  "scooter-board",
+  "soccerball",
+  "swing",
+  "tractor-sand",
+  "tuk-tuk"
+ ],
+ "VJEPA_VARIANT": "large",
+ "SHORT_SIDE": 480,
+ "CONTEXT_FRAMES": 8,
+ "FACTOR": 4,
+ "A3D_FRAMES": 4,
+ "TAU": 0.2,
+ "TOP_K": 5,
+ "N_LAST": 15,
+ "RADIUS": 12
+}

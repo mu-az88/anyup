@@ -22,7 +22,7 @@ Build and run Exp 0, which measures the cost of each upsampler (parameters, size
 
 ## Findings
 
-- **A.** No Exp 4 notebook in the repo. The only source is `results/VideoMAE features visualization exp/6000 steps of training/Ox/6000 steps 14 to 224.ipynb` Cell 5a, which prints `AnyUp3D parameters: 1,540,736` (1,540,736 × 4 B = 5.88 MiB, which matches the thesis "5.88 MB").
+- **A.** No Exp 4 notebook in the repo. The only source is `results/thesis/VideoMAE features visualization exp/6000 steps of training/Ox/6000 steps 14 to 224.ipynb` Cell 5a, which prints `AnyUp3D parameters: 1,540,736` (1,540,736 × 4 B = 5.88 MiB, which matches the thesis "5.88 MB").
 - **B.** The thesis claims "about 2.7× slower" and "about 10.5× more memory" vs AnyUp2D have no source in the repo: settings (GPU, size, frames, `q_chunk_size`) are unknown. Exp 0 measures them fresh; the thesis values are shown next to the new ones only for reference.
 
 ## Q&A (decisions agreed before implementation)

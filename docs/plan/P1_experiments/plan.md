@@ -42,7 +42,7 @@ _Naming (T08): the efficiency experiment is **Exp 0** (formerly Exp 4). In the T
 
 _Not needed for T01/T02; parked for later._
 
-- Which notebook produced the cosine fidelity numbers (0.9899 → 0.9913)? Likely `results/VideoMAE features visualization exp/` (250 / 6000 steps). Unconfirmed.
+- Which notebook produced the cosine fidelity numbers (0.9899 → 0.9913)? Likely `results/thesis/VideoMAE features visualization exp/` (250 / 6000 steps). Unconfirmed.
 - Where is the Exp 4 (efficiency) notebook? It's not in the repo. _(T08: no such notebook exists; only the parameter count is in the VideoMAE viz notebook. Rebuilt as Exp 0, `experiments/exp0_efficiency.ipynb`.)_
 - Canonical checkpoint: step6000 or step6500?
 - Sign-test p-value (30/30) vs Exp 3's 27/30: which result does it belong to? _(T04: p ≈ 9.3×10⁻¹⁰ = 0.5³⁰ exactly, a one-sided sign test at 30/30. 27/30 gives one-sided 4.2×10⁻⁶ / two-sided 8.4×10⁻⁶. So it cannot be the Exp 3 result.)_

@@ -50,3 +50,7 @@ runs/
 
 # T15 run checkpoints: kept locally, not in git (Monzir, 2026-12-13)
 results/T15/**/*.pth
+
+# T23 Kaggle zips and checkpoints: kept locally, not in git
+results/T23/**/*.zip
+results/T23/**/*.pth

@@ -792,3 +792,59 @@ Entry format:
 - **Decision:** Monzir closed T23 after round 1 (six 3000-step runs). Provisional picks from the training-side numbers only: lr 4e-4, `data_fps` 30, `lambda_sc` 0.1; lr 1e-4 rejected. The Exp 3 selection is deferred to T24 (S35); R2 / R3 not run (S36). `R1_WINNERS` stays `None` until T24.
 - **Where:** `docs/experiments/T23_r1_tuning_report.md`, `docs/plan/P2_optimization/T23_hyperparameter_tuning.md`, `T24_r1_exp3_selection.md`, P2 `plan.md` Task Index, `results/T23/`.
 - **Affects:** D-076 (T23 plan: 3 rounds, selection by Exp 3 J&F, T23 Q4): the picks are not yet made by Exp 3, as Q4 requires; T24 checks them. Training defaults in `crop_train.py` are unchanged.
+
+## D-080 — Kaggle training runs are saved to Google Drive and resume from it
+
+- **Date:** 2026-12-28
+- **Branch:** `t25-drive-sync`
+- **Decision:** Monzir: `Train_3D_crop.ipynb` uploads the run folder with rclone (login in the Kaggle Secret `RCLONE_CONF`, scope `drive.file`) every 500 steps and at the end, and resumes automatically from the newest checkpoint on Drive if the training settings match. `RUN_TAG` starts a new folder. Reason: the `r1_fps15` outputs were lost when a browser session ended.
+- **Where:** `anyup/drive_sync.py`, `tests/test_drive_sync.py`, `training/Train_3D_crop.ipynb`; `docs/plan/P2_optimization/T25_drive_sync.md`.
+- **Affects:** D-037 (one folder per run: kept, now also on Drive under `anyup3d_kaggle/`). T15's manual resume (add the output as an input, set `RESUME`) still works but is no longer needed. T24 needs `r1_fps15` run again if it stays in the selection.
+
+## D-081 — T24: all six R1 runs on Exp 3, inputs and results through private Drive; motion = median
+
+- **Date:** 2026-12-28
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: score all 6 R1 runs on 20 DAVIS train clips; Exp 3 decides the winner (gain above the noise floor, more clips better than worse). The runs reach Kaggle through the private Drive folder, not a public one, and per-clip results are saved there so a session can resume. The round summary's `motion` is the median over clips, because one static clip explodes the mean.
+- **Where:** `training/tuning/t23_select_exp3.ipynb`, `anyup/tuning.py`, `anyup/drive_sync.py`; `docs/plan/P2_optimization/T24_r1_exp3_selection.md`.
+- **Affects:** D-079 (T24's open questions answered). D-080 (Drive also carries the selection's inputs and results). `motion` values quoted in the T23 report are means and are not comparable with the new column.
+
+## D-082 — R1 winner: `lambda_sc` 1.0; step-0 test before R2
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: `lambda_sc` 1.0 (`r1_sc1`) is the R1 winner, as the highest Exp 3 J&F of the six runs (0.7678; base 0.7585, AnyUp 2D 0.7721; 20 DAVIS train clips). Uncorrected p 0.048 vs base, so the evidence is weak. lr stays 2e-4, `data_fps` 30. AnyUp3D at step 0 is scored on the same clips first; its result decides which R2 runs matter.
+- **Where:** `anyup/tuning.py` (`R1_WINNERS`, `check_store`), `anyup/data/training/crop_train.py` (`save_init_checkpoint`), `training/tuning/t23_select_exp3.ipynb`, T24.
+- **Affects:** D-079 (provisional lr 4e-4 and `lambda_sc` 0.1 are replaced; closes S35). S36 (R2 not run): R2 is planned again after the step-0 result. `r2_base` needs no training (= `r1_sc1`).
+
+## D-083 — `results/T23/` organized by round
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir moved the R1 runs into `results/T23/r1/<run>/` and asked for the folder to be organized. Exp 3 scoring sessions get their own folders next to the runs (`r1/exp3_select/`, `r1/exp3_step0/`); R2 will use `r2/`. Kaggle zips are unpacked into the run folder and deleted; only the step-3000 checkpoint is kept, locally (`*.zip`, `*.pth` ignored by git).
+- **Where:** `results/T23/`, `.gitignore`, `docs/experiments/T23_r1_tuning_report.md`, T24.
+- **Affects:** D-078 (`results/T23/<run>/` becomes `results/T23/<round>/<run>/`). Other `results/` folders are unchanged.
+
+## D-084 — R2 starts with two runs: `r2_lt0` and `r2_tgm`
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: after the step-0 result (0.7695 J&F, above all six R1 runs, no difference significant), run `r2_lt0` (temporal loss off) and `r2_tgm` (A′ added) on top of `lambda_sc` 1.0. `R2_TGM_LAMBDAS` = λ_temporal 0.100, λ_tgm_mag 0.091 (`calibrate_tgm` on `r1_base`, step 3000). They are compared with `r1_sc1` (= `r2_base`) and step 0. The other R2 runs and the long run wait for this result.
+- **Where:** `anyup/tuning.py`, `tests/test_tuning.py`, `training/Train_3D_crop.ipynb` (`RUN`, `REPO_BRANCH`), T24.
+- **Affects:** S36 (R2 partly run now). D-082 (its step-0 test is done). The λs were calibrated at `lambda_sc` 0.1; `r1_sc1`'s last validation temporal term is almost the same (0.0744 vs 0.0743).
+
+## D-085 — R2 selection: reuse R1's scores, win needs p < 0.05
+
+- **Date:** 2026-12-29
+- **Branch:** `t24-exp3-selection`
+- **Decision:** Monzir: score only `r2_lt0` and `r2_tgm` on Exp 3; `r1_sc1` (baseline), step 0, `native`, bilinear and AnyUp 2D reuse their R1 scores (same clips, settings and checkpoints, checked). R2 has no seed-2 run, so a win needs a J&F gain above R1's floor (0.0007), more clips better than worse, and a two-sided Wilcoxon p < 0.05. Reason: 0.0007 alone is easy to pass by luck.
+- **Where:** `anyup/tuning.py` (`reuse_scores`, `summarize_round`), `tests/test_tuning.py`, `training/tuning/t23_select_exp3.ipynb`; T24; `results/T23/r2/`.
+- **Affects:** D-081 (win rule: stricter for R2; R1's results and rule unchanged). D-084 (both runs are trained). D-083 (`r2/` now follows the same layout).
+
+## D-086 — T24 closed: investigate before more training; milestone report; folders
+
+- **Date:** 2026-12-30
+- **Branch:** `t24-exp3-selection` → `main`
+- **Decision:** Monzir: close T24, merge, and write a full report for the supervisor before choosing the next step. No trained run (six R1, two R2) beats AnyUp3D before training (0.7695) or AnyUp 2D (0.7721) on the mean J&F of the 20 selection clips. The long run and further λ tuning are on hold. `lambda_temporal` 0.2 and `lambda_sc` 1.0 stay the best known values; A′ (`lambda_tgm_mag`) stays off.
+- **Where:** `docs/reports/2026-12-30_milestone/` (report, PDF, builder); `docs/reports/T23_r1_tuning_report.md` (moved from `docs/experiments/`); `results/thesis/` (the thesis-era notebooks and outputs, moved from `results/`); `results/README.md`.
+- **Affects:** D-084, D-085 (R2 scored, no win). D-083 (`results/T23/` unchanged). Older entries of this file keep the old paths of the moved files.
